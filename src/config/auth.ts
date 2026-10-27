@@ -44,7 +44,8 @@ export async function login(password: string): Promise<string> {
     throw new Error('密码错误，请重试');
   }
   if (!response.ok) {
-    throw new Error('登录失败，请确认后端服务已启动');
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || '登录失败，请确认后端服务已启动');
   }
   const data = (await response.json()) as { token?: string };
   if (!data?.token) {

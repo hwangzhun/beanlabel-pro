@@ -17,14 +17,19 @@ import (
 )
 
 type testEnv struct {
-	server *httptest.Server
-	root   string
-	token  string
+	server   *httptest.Server
+	root     string
+	token    string
+	password string
 }
 
 const testAdminPassword = "test-pass"
 
 func newTestEnv(t *testing.T) *testEnv {
+	return newTestEnvWithPassword(t, testAdminPassword)
+}
+
+func newTestEnvWithPassword(t *testing.T, adminPassword string) *testEnv {
 	t.Helper()
 
 	root := t.TempDir()
@@ -56,22 +61,24 @@ func newTestEnv(t *testing.T) *testEnv {
 		LogDir:        filepath.Join(root, "logs"),
 		DistDir:       filepath.Join(root, "dist"),
 		PublicDir:     filepath.Join(root, "public"),
-		AdminPassword: testAdminPassword,
+		AdminPassword: adminPassword,
 		CORSOrigins:   []string{"http://allowed.example"},
 	}
 
 	server := httptest.NewServer(httpapi.New(cfg, log, templates, history))
 	t.Cleanup(server.Close)
 
-	env := &testEnv{server: server, root: root}
-	env.token = env.login(t)
+	env := &testEnv{server: server, root: root, password: adminPassword}
+	if adminPassword != "" {
+		env.token = env.login(t)
+	}
 	return env
 }
 
 // login 通过 /api/auth/login 获取一个有效会话 token。
 func (e *testEnv) login(t *testing.T) string {
 	t.Helper()
-	status, body := e.do(t, http.MethodPost, "/api/auth/login", `{"password":"`+testAdminPassword+`"}`)
+	status, body := e.do(t, http.MethodPost, "/api/auth/login", `{"password":"`+e.password+`"}`)
 	if status != http.StatusOK {
 		t.Fatalf("登录失败: %d %s", status, body)
 	}
@@ -438,6 +445,24 @@ func TestAuthRequiredForWrites(t *testing.T) {
 	// 错误密码登录应 401。
 	if status, _ := env.do(t, http.MethodPost, "/api/auth/login", `{"password":"wrong"}`); status != http.StatusUnauthorized {
 		t.Fatalf("错误密码应 401，实际 %d", status)
+	}
+}
+
+func TestLoginRequiresConfiguredPassword(t *testing.T) {
+	env := newTestEnvWithPassword(t, "")
+
+	// 未配置 ADMIN_PASSWORD 时，登录应被明确拒绝（503），而非可空密码登录或永不匹配。
+	status, body := env.do(t, http.MethodPost, "/api/auth/login", `{"password":"anything"}`)
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("未配置密码时登录应 503，实际 %d %s", status, body)
+	}
+	if !strings.Contains(body, "ADMIN_PASSWORD") {
+		t.Fatalf("错误信息应提示配置 ADMIN_PASSWORD: %s", body)
+	}
+
+	// 未配置密码时写操作也应被拒绝（无有效 session）。
+	if status, _ := env.do(t, http.MethodPost, "/api/templates", `{"id":"x"}`); status != http.StatusUnauthorized {
+		t.Fatalf("未配置密码时写操作应 401，实际 %d", status)
 	}
 }
 

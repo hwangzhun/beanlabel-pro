@@ -19,7 +19,7 @@ type Config struct {
 	LogDir        string
 	DistDir       string
 	PublicDir     string
-	// AdminPassword 管理页登录密码，用于签发写操作会话；默认"司马"。
+	// AdminPassword 管理页登录密码，仅从环境变量 ADMIN_PASSWORD 读取，不设默认值；为空则无法登录。
 	AdminPassword string
 	// CORSOrigins 允许跨源访问的 Origin 白名单；为空表示仅同源（不设 CORS 头）。
 	CORSOrigins []string
@@ -52,10 +52,8 @@ func Load() *Config {
 		level = "info"
 	}
 
+	// 密码不设默认值，一律从环境变量读取；未配置时 AdminPassword 为空。
 	adminPassword := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD"))
-	if adminPassword == "" {
-		adminPassword = "司马"
-	}
 
 	return &Config{
 		Root:              root,

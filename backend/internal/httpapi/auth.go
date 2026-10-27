@@ -65,6 +65,11 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请求体格式错误")
 		return
 	}
+	// 未配置密码时拒绝登录，给出明确提示，避免"无密码即可登录"或"永不匹配"的歧义。
+	if a.cfg.AdminPassword == "" {
+		writeError(w, http.StatusServiceUnavailable, "服务端未配置 ADMIN_PASSWORD 环境变量，请先配置后重启")
+		return
+	}
 	if req.Password == "" || req.Password != a.cfg.AdminPassword {
 		writeError(w, http.StatusUnauthorized, "密码错误")
 		return

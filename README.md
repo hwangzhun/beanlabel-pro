@@ -62,7 +62,7 @@ docs/                使用与部署说明
 | 变量 | 说明 |
 | --- | --- |
 | `VITE_API_URL` | 默认留空，使用同源 /api；仅前后端分开部署时填写后端地址 |
-| `ADMIN_PASSWORD` | 管理页登录密码（服务端校验），默认“司马” |
+| `ADMIN_PASSWORD` | 管理页登录密码（服务端校验），必填，无默认值 |
 | `SILICONFLOW_API_KEY` | 可选 AI 密钥，仅存服务端，绝不下发到前端 |
 | `CORS_ORIGINS` | 允许跨源访问的 Origin 白名单（逗号分隔）；留空表示仅同源 |
 
