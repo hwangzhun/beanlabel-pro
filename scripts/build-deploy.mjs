@@ -1,106 +1,143 @@
-import fs from 'fs';
-import fsp from 'fs/promises';
-import path from 'path';
-import { fileURLToPath } from 'url';
+#!/usr/bin/env node
+// 生成 Go 版独立部署包：前端构建产物 + Go 单二进制，运行时不依赖 Node。
+//   node scripts/build-deploy.mjs                        默认交叉编译 linux-amd64（生产服务器）
+//   node scripts/build-deploy.mjs --target linux-arm64   其他平台
+// 产物结构对齐服务器 /opt/beanlabel：bin/ dist/ public/ data/ logs/ docs/
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const projectRoot = path.join(__dirname, '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const deployDir = path.join(root, 'deploy');
+const args = process.argv.slice(2);
 
-const DEPLOY_DIR = path.join(projectRoot, 'deploy');
+const archMap = { x64: 'amd64', arm64: 'arm64', ia32: '386' };
 
-async function ensureDir(dir) {
-  await fsp.mkdir(dir, { recursive: true });
-}
-
-async function copyFile(src, dest) {
-  await ensureDir(path.dirname(dest));
-  await fsp.copyFile(src, dest);
+function readTarget() {
+  const index = args.indexOf('--target');
+  if (index === -1) return { goos: 'linux', goarch: 'amd64' };
+  const [goos, goarch] = (args[index + 1] || '').split('-');
+  return { goos: goos || 'linux', goarch: archMap[goarch] || goarch || 'amd64' };
 }
 
 async function copyDir(src, dest) {
-  await ensureDir(dest);
-  const entries = await fsp.readdir(src, { withFileTypes: true });
-  for (const entry of entries) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      await copyDir(srcPath, destPath);
-    } else if (entry.isFile()) {
-      await copyFile(srcPath, destPath);
-    }
+  await fsp.mkdir(dest, { recursive: true });
+  for (const entry of await fsp.readdir(src, { withFileTypes: true })) {
+    const from = path.join(src, entry.name);
+    const to = path.join(dest, entry.name);
+    if (entry.isDirectory()) await copyDir(from, to);
+    else if (entry.isFile()) await fsp.copyFile(from, to);
   }
 }
 
+const DEPLOY_README = `# BeanLabel Pro 部署包
+
+单二进制 Go 后端 + 已构建的前端，运行时不依赖 Node.js。
+
+## 目录
+
+\`\`\`text
+bin/beanlabel-server   Go 后端（同时提供 dist/ 前端与 /api）
+dist/                  前端构建产物
+public/                标签图片等静态资源
+data/                  标签数据，首次保存时生成 templates.json
+logs/                  combined.log 与 error.log（自动轮转）
+docs/                  使用与部署说明
+\`\`\`
+
+## 运行
+
+必须在包根目录执行，或用 -root 指定根目录：
+
+\`\`\`bash
+PORT=2001 ./bin/beanlabel-server -root .
+\`\`\`
+
+访问 http://<服务器IP>:2001 。环境变量：\`PORT\`（默认 2001）、\`LOG_LEVEL\`（默认 info）、\`APP_ROOT\`。
+
+## systemd
+
+\`\`\`ini
+[Unit]
+Description=BeanLabel Pro
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/beanlabel
+ExecStart=/opt/beanlabel/bin/beanlabel-server -root /opt/beanlabel
+Environment=PORT=2001
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+\`\`\`
+
+## 更新
+
+覆盖 \`bin/\`、\`dist/\`、\`public/\` 即可，**不要覆盖 \`data/\`**。覆盖前先备份 \`data/templates.json\`。
+
+前端如需修改 \`VITE_*\` 变量，必须回到完整源码目录重新 \`npm run build\`，构建值会内嵌进产物。
+`;
+
 async function main() {
-  console.log('构建部署包到 deploy/ 目录...');
-
-  const distDir = path.join(projectRoot, 'dist');
-
-  // 简单校验：确保已经执行过 vite build
-  if (!fs.existsSync(distDir)) {
-    console.error('错误：未找到 dist 目录，请先运行 npm run build');
+  const distDir = path.join(root, 'dist');
+  if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+    console.error('错误：未找到前端构建产物，请先执行 npm run build');
     process.exit(1);
   }
 
-  // 清空 deploy 目录
-  if (fs.existsSync(DEPLOY_DIR)) {
-    console.log('清理旧的 deploy 目录...');
-    await fsp.rm(DEPLOY_DIR, { recursive: true, force: true });
+  const { goos, goarch } = readTarget();
+  const target = `${goos}-${goarch}`;
+  const binaryName = goos === 'windows' ? 'beanlabel-server.exe' : 'beanlabel-server';
+
+  console.log('清理旧的 deploy/ 目录...');
+  await fsp.rm(deployDir, { recursive: true, force: true });
+  await fsp.mkdir(deployDir, { recursive: true });
+
+  // 1. 编译 Go 后端直接落到 deploy/bin/
+  console.log(`编译 Go 后端 ${target} -> deploy/bin/${binaryName}`);
+  const build = spawnSync(
+    process.execPath,
+    [
+      path.join(root, 'scripts', 'build-backend.mjs'),
+      '--target', target,
+      '--out', path.join(deployDir, 'bin', binaryName),
+    ],
+    { cwd: root, stdio: 'inherit' },
+  );
+  if (build.status !== 0) {
+    console.error('错误：Go 后端构建失败');
+    process.exit(build.status ?? 1);
   }
-  await ensureDir(DEPLOY_DIR);
+  if (goos !== 'windows') await fsp.chmod(path.join(deployDir, 'bin', binaryName), 0o755);
 
-  // 1. 拷贝前端构建产物
-  console.log('拷贝 dist/ 到 deploy/dist...');
-  await copyDir(distDir, path.join(DEPLOY_DIR, 'dist'));
+  // 2. 前端产物与静态资源
+  console.log('拷贝 dist/ 与 public/ ...');
+  await copyDir(distDir, path.join(deployDir, 'dist'));
+  const publicDir = path.join(root, 'public');
+  if (fs.existsSync(publicDir)) await copyDir(publicDir, path.join(deployDir, 'public'));
 
-  // 2. 拷贝运行所需的后端文件
-  const filesToCopy = [
-    'server.js',
-    'logger.js',
-    'package.json',
-    'package-lock.json',
-    '.env.example',
-    'ecosystem.config.cjs',
-    'pdf-template.html',
-    'README.md',
-  ];
+  // 3. 运行时目录：data 留空，避免把本机标签数据带上服务器
+  await fsp.mkdir(path.join(deployDir, 'data'), { recursive: true });
+  await fsp.mkdir(path.join(deployDir, 'logs'), { recursive: true });
 
-  console.log('拷贝后端运行文件...');
-  for (const file of filesToCopy) {
-    const src = path.join(projectRoot, file);
-    if (fs.existsSync(src)) {
-      await copyFile(src, path.join(DEPLOY_DIR, file));
-    }
-  }
+  // 4. 配置示例与文档
+  const envExample = path.join(root, '.env.example');
+  if (fs.existsSync(envExample)) await fsp.copyFile(envExample, path.join(deployDir, '.env.example'));
+  const docsDir = path.join(root, 'docs');
+  if (fs.existsSync(docsDir)) await copyDir(docsDir, path.join(deployDir, 'docs'));
+  await fsp.writeFile(path.join(deployDir, 'README.md'), DEPLOY_README, 'utf8');
 
-  // 3. 拷贝 public 目录（包含图片资源，PDF 生成需要）
-  const publicDir = path.join(projectRoot, 'public');
-  if (fs.existsSync(publicDir)) {
-    console.log('拷贝 public/ 目录...');
-    await copyDir(publicDir, path.join(DEPLOY_DIR, 'public'));
-  }
-
-  // 4. 拷贝依赖安装脚本
-  const installScript = path.join(projectRoot, 'scripts', 'install-deps.sh');
-  if (fs.existsSync(installScript)) {
-    console.log('拷贝依赖安装脚本...');
-    await copyFile(installScript, path.join(DEPLOY_DIR, 'install-deps.sh'));
-  }
-
-  // 部署包只包含程序；标签数据由服务器首次保存时创建。
-  await ensureDir(path.join(DEPLOY_DIR, 'data'));
-  await copyDir(path.join(projectRoot, 'docs'), path.join(DEPLOY_DIR, 'docs'));
-
-  console.log('✅ 部署构建完成，输出目录：deploy/');
-  console.log('你可以把 deploy/ 整个目录上传到服务器，然后在该目录下运行：');
-  console.log('  npm install');
-  console.log('  pm2 start ecosystem.config.cjs --env production');
+  console.log('✅ 部署包构建完成：deploy/');
+  console.log(`   目标平台 ${target}，运行时不依赖 Node.js`);
+  console.log('   上传整个目录后执行：./bin/beanlabel-server -root .');
 }
 
-main().catch((err) => {
-  console.error(err);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });
-
-

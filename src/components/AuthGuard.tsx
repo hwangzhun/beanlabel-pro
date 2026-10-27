@@ -1,26 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, ArrowRight } from 'lucide-react';
 import { Alert, Button, Card, Center, Loader, PasswordInput, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { AUTH_CONFIG } from '../config/auth';
-import { getCookie, setCookie, deleteCookie } from '../utils/cookie';
+import { clearAuthToken, getAuthToken, login, setAuthToken } from '../config/auth';
 
 interface AuthGuardProps {
   children: React.ReactNode;
 }
 
 /**
- * 检查是否已认证
+ * 检查是否已认证（持有后端签发的会话 token）
  */
 export function isAuthenticated(): boolean {
-  const token = getCookie(AUTH_CONFIG.cookieName);
-  return token === AUTH_CONFIG.authToken;
+  return getAuthToken() !== null;
 }
 
 /**
  * 退出登录
  */
 export function logout(): void {
-  deleteCookie(AUTH_CONFIG.cookieName);
+  clearAuthToken();
 }
 
 /**
@@ -37,23 +35,22 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children }) => {
     setIsAuthed(isAuthenticated());
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
 
-    // 模拟短暂延迟，提升用户体验
-    setTimeout(() => {
-      if (password === AUTH_CONFIG.designPassword) {
-        // 密码正确，设置 Cookie
-        setCookie(AUTH_CONFIG.cookieName, AUTH_CONFIG.authToken, AUTH_CONFIG.cookieExpireDays);
-        setIsAuthed(true);
-      } else {
-        setError('密码错误，请重试');
-        setPassword('');
-      }
+    // 密码交由后端校验，成功后签发会话 token
+    try {
+      const token = await login(password);
+      setAuthToken(token);
+      setIsAuthed(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '登录失败，请重试');
+      setPassword('');
+    } finally {
       setIsLoading(false);
-    }, 300);
+    }
   };
 
   const handleGoToPrint = () => {

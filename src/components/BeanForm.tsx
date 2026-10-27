@@ -110,7 +110,7 @@ export const BeanForm: React.FC<BeanFormProps> = ({ bean, onChange, onProcessing
           <TextInput label="中文名前缀" placeholder="前缀 (Light)" maxLength={maxLength.nameCnPrefix} value={bean.nameCnPrefix} onChange={e => updateName(e.target.value, bean.nameCnSuffix, true)} />
           <TextInput label="中文名后缀" placeholder="后缀 (Bold)" maxLength={maxLength.nameCnSuffix} value={bean.nameCnSuffix} onChange={e => updateName(bean.nameCnPrefix, e.target.value, true)} />
         </SimpleGrid>
-        <Group justify="space-between"><Text size="sm" fw={500}>英文名称</Text><Button size="xs" variant="light" leftSection={<Sparkles size={14} />} onClick={handleNameAIProcess} loading={isProcessingNameAI} disabled={!bean.nameCnPrefix.trim() && !bean.nameCnSuffix.trim()}>AI翻译</Button></Group>
+        <Group justify="space-between"><Text size="sm" fw={500}>英文名称</Text><Button size="xs" variant="light" leftSection={<Sparkles size={14} />} onClick={handleNameAIProcess} loading={isProcessingNameAI} disabled={!bean.nameCnPrefix?.trim() && !bean.nameCnSuffix?.trim()}>AI翻译</Button></Group>
         <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
           <TextInput aria-label="英文名前缀" placeholder="Prefix" maxLength={maxLength.nameEnPrefix} value={bean.nameEnPrefix} onChange={e => updateName(e.target.value, bean.nameEnSuffix, false)} />
           <TextInput aria-label="英文名后缀" placeholder="Suffix" maxLength={maxLength.nameEnSuffix} value={bean.nameEnSuffix} onChange={e => updateName(bean.nameEnPrefix, e.target.value, false)} />

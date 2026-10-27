@@ -1,5 +1,12 @@
 import { CoffeeBean } from '../types';
 import { getApiUrl, API_CONFIG } from '../config/api';
+import { getAuthToken } from '../config/auth';
+
+// 写操作附带会话鉴权头（登录后由后端签发）
+function authHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 // API 请求辅助函数
 async function apiRequest<T>(
@@ -22,6 +29,9 @@ async function apiRequest<T>(
 
     clearTimeout(timeoutId);
 
+    if (response.status === 401) {
+      throw new Error('未授权，请重新登录');
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
@@ -63,6 +73,7 @@ export const templateService = {
         {
           method: 'POST',
           body: JSON.stringify(bean),
+          headers: authHeaders(),
         }
       );
       return savedBean;
@@ -77,6 +88,7 @@ export const templateService = {
     try {
       await apiRequest(API_CONFIG.endpoints.templates + `/${id}`, {
         method: 'DELETE',
+        headers: authHeaders(),
       });
       return id;
     } catch (error) {

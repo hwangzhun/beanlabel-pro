@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  frontend:
+    name: 前端（类型检查 + 单测 + 构建）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装依赖
+        run: npm ci
+      - name: TypeScript 严格类型检查
+        run: npm run typecheck
+      - name: 前端单元测试
+        run: npm test
+      - name: 前端构建
+        run: npm run build
+
+  backend:
+    name: 后端（单元测试 + vet）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: 后端单元测试
+        run: cd backend && go test ./...
+      - name: 后端竞态检测
+        run: cd backend && go test -race ./...
+      - name: 后端静态检查
+        run: cd backend && go vet ./...

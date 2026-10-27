@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-需要 Node.js 22.18+，可使用 `nvm use` 切换到 Node.js 22。
+前端构建需要 Node.js 22.18+，可使用 `nvm use` 切换到 Node.js 22。后端为 Go 单二进制，另需 Go 1.22+（仅构建需要，运行时不依赖 Node 和 Go）。
 
 ```bash
 npm ci
@@ -12,22 +12,24 @@ cp .env.example .env.local
 npm run dev:full
 ```
 
-打开 `http://localhost:2000`，后端默认监听 `2001`。AI 功能可选，需要在 `.env.local` 填写 `VITE_SILICONFLOW_API_KEY`。
+打开 `http://localhost:2000`，后端默认监听 `2001`。AI 功能可选，需要在后端环境变量填写 `SILICONFLOW_API_KEY`。
+
+局域网内的其他设备访问 `http://<本机局域网IP>:2000`。前端默认请求同源 `/api`，由 Vite 转发到后端，无需将 API 地址改为局域网 IP；请保持 `VITE_API_URL` 未设置或为空，并确保防火墙允许前端端口入站。修改 Vite 配置或环境变量后需重启开发服务。若通过 `PORT` 指定后端端口，请用同一环境启动 `npm run dev:full`，代理会使用该端口。
 
 ## 常用命令
 
 | 命令 | 用途 |
 | --- | --- |
-| `npm run dev:full` | 同时启动前后端 |
-| `npm run dev` | 仅启动前端 |
-| `npm run server` | 仅启动后端 |
+| `npm run dev:full` | 前端 + Go 后端同时启动 |
+| `npm run dev` | 仅启动前端（后端需另行启动） |
+| `npm run backend:build` | 构建 Go 后端到 `backend/bin/` |
+| `npm run backend:dev` | 构建并启动 Go 后端 |
 | `npm run typecheck` | TypeScript 检查 |
-| `npm test` | 分页与队列单元测试 |
+| `npm test` | 分页与打印队列单元测试 |
 | `npm run build` | 生成前端 dist/ |
-| `npm run build:deploy` | 生成独立部署包 deploy/ |
+| `npm run build:deploy` | 生成 Go 部署包 deploy/（默认 linux-amd64） |
 | `npm run preview` | 预览前端构建，后端需另行启动 |
-| `npm run test:browser` | 桌面和移动端浏览器测试 |
-| `npm run test:browser:manage` | 标签管理浏览器测试 |
+| `npm run check:font` | 检查 MiSans 字体 CDN 可用性 |
 
 ## 目录结构
 
@@ -43,32 +45,34 @@ src/
   theme.ts           Mantine 主题
   types.ts           数据类型
 public/              图片资源
-scripts/             构建、字体检查和依赖安装脚本
-tests/               单元测试及浏览器测试
+backend/             Go 后端（单二进制，同时托管前端与 /api）
+scripts/             构建、部署打包和字体检查脚本
+tests/               分页与打印队列单元测试
 docs/                使用与部署说明
-server.js            Express 服务
-logger.js            后端日志与旧接口打印历史
-pdf-template.html    兼容旧 PDF 接口的模板
-ecosystem.config.cjs PM2 配置
 ```
+
+后端只有一套实现：`backend/` 下的 Go 服务，单二进制、零第三方依赖，运行时约 13MB 内存，不需要 Node 与 Chromium，同时提供 `dist/` 前端和 `/api` 接口。Node 仅用于构建前端和打包部署产物。Go 后端需要 Go 1.22+ 才能构建，运行时不依赖 Go 环境。详见 [backend/README.md](backend/README.md)。
 
 `data/`、`logs/`、`node_modules/`、`dist/` 和 `deploy/` 是本地数据或生成目录，不提交到 Git。初始标签库为空；保存标签时后端创建 `data/templates.json`。
 
 ## 环境配置
 
-只提交 `.env.example`。本地配置放在 `.env.local`，生产构建配置放在 `.env.production.local`，两者均已忽略。
+只提交 `.env.example`。前端构建变量放在 `.env`/`.env.local`，服务端运行期变量通过环境变量注入（见下表）。管理页密码由后端校验，通过环境变量 `ADMIN_PASSWORD` 设置，修改后需重启后端服务。
 
 | 变量 | 说明 |
 | --- | --- |
-| `VITE_API_URL` | 后端地址，默认 http://localhost:2001 |
-| `VITE_SILICONFLOW_API_KEY` | 可选 AI 密钥 |
-| `VITE_DESIGN_PASSWORD` | 可选管理页密码，默认“司马” |
+| `VITE_API_URL` | 默认留空，使用同源 /api；仅前后端分开部署时填写后端地址 |
+| `ADMIN_PASSWORD` | 管理页登录密码（服务端校验），默认“司马” |
+| `SILICONFLOW_API_KEY` | 可选 AI 密钥，仅存服务端，绝不下发到前端 |
+| `CORS_ORIGINS` | 允许跨源访问的 Origin 白名单（逗号分隔）；留空表示仅同源 |
 
-Vite 会把 `VITE_*` 配置编译到浏览器代码中；管理页密码仅用于前端入口保护，不能代替服务端鉴权。公开部署时不要把共享私密密钥配置到前端。
+Vite 只会把 `VITE_*` 配置编译到浏览器代码中。管理页密码与 AI 密钥均为服务端变量，不再进入前端 bundle；写操作（新增/编辑/删除标签）与 AI 调用需登录后携带会话 token 访问后端。
+
+生产环境由 Go 后端同时提供前端和 API 时，也应保持 `VITE_API_URL` 为空。检查 `.env.production.local` 是否覆盖了该变量；修改后重新构建。`npm run preview` 同样代理 `/api`，但仍需另行启动后端。
 
 ## 使用和部署
 
 - [使用说明](docs/usage.md)
 - [部署说明](docs/deployment.md)
 
-技术栈：React 19、TypeScript、Vite、Mantine、Express、html2canvas 和 jsPDF。标签样式使用 Tailwind CDN；MiSans 字体通过 jsDelivr 加载。
+技术栈：React 19、TypeScript、Vite、Mantine、Go（后端）、html2canvas 和 jsPDF。标签样式使用 Tailwind CDN；MiSans 字体通过 jsDelivr 加载。

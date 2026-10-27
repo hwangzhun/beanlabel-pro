@@ -6,6 +6,9 @@ build/
 coverage/
 *.tsbuildinfo
 
+# Go backend build output
+/backend/bin/
+
 # Local configuration; only examples belong in Git
 .env
 .env.*
@@ -24,3 +27,11 @@ coverage/
 *.swo
 .DS_Store
 Thumbs.db
+
+# WorkBuddy 项目数据（不提交）
+.workbuddy/
+
+# Playwright 产物
+test-results/
+playwright-report/
+

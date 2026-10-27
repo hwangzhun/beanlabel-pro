@@ -2,11 +2,14 @@
 
 ## 从源码部署
 
-1. 安装 Node.js 22.18+ 并执行 `npm ci`。
-2. 复制 `.env.example` 为 `.env.production.local`，填写 `VITE_API_URL` 为浏览器可以访问的后端地址。
-3. 执行 `npm run build`，然后执行 `npm run server`，或使用 `pm2 start ecosystem.config.cjs --env production`。
+1. 安装 Node.js 22.18+（仅构建前端）并执行 `npm ci`。
+2. 复制 `.env.example` 为 `.env.production.local`，保持 `VITE_API_URL` 为空（同源 `/api`）。
+3. 执行 `npm run build` 生成前端 `dist/`。
+4. 执行 `npm run backend:build` 构建 Go 后端到 `backend/bin/`；服务器为 Linux 时交叉编译：
+   `node scripts/build-backend.mjs --target linux-amd64`。
+5. 启动：`./backend/bin/beanlabel-server -root .`（必须在项目根目录，或显式 `-root`）。
 
-后端默认监听 `2001`，同时提供 `dist/` 前端和 `/api/` 接口。可通过 `PORT` 环境变量修改端口；PM2 部署时检查 `ecosystem.config.cjs` 的端口配置。
+后端默认监听 `2001`，同时提供 `dist/` 前端和 `/api/` 接口。可通过 `PORT` 环境变量修改端口。
 
 `.env.local` 在生产构建时也会加载，避免在其中配置与生产冲突的变量。前端环境变量在构建时生效，修改后需重新构建。
 
@@ -16,22 +19,107 @@
 npm run build:deploy
 ```
 
-上传输出的 `deploy/` 整个目录到服务器，在该目录执行：
+默认交叉编译 `linux-amd64`，可用 `--target` 覆盖：
 
 ```bash
-npm ci --omit=dev
-node server.js
-# 或使用已安装的 PM2：
-pm2 start ecosystem.config.cjs --env production
+node scripts/build-deploy.mjs --target linux-arm64
 ```
 
-部署包含已构建前端、后端、静态图片、锁文件、配置示例和文档，不复制本地标签数据及环境配置文件。前端构建会内嵌使用的 VITE 配置。部署包用于运行程序；需要重新构建时请回到完整源码目录。
+产物结构对齐服务器的 `/opt/beanlabel`：
+
+```text
+deploy/
+  bin/beanlabel-server   Go 后端
+  dist/                  前端构建产物
+  public/                静态图片
+  data/                  空目录，服务器首次保存时生成
+  logs/                  空目录
+  docs/  .env.example  README.md
+```
+
+上传整个目录到服务器后在该目录执行：
+
+```bash
+./bin/beanlabel-server -root .
+```
+
+部署包不包含 Node 依赖，运行时不依赖 Node.js；需要重新构建前端时请回到完整源码目录。
 
 标签保存在 `data/templates.json`，日志在 `logs/`，目录由程序自动创建。更新部署时保留服务器已有的 `data/`，不要用空目录覆盖。
 
 ## 旧 PDF 接口
 
-浏览器 PDF 下载不依赖服务器 Chromium。只有使用旧 `/api/export-pdf` 接口时才需要安装 Puppeteer 系统依赖；Linux 可参考 `scripts/install-deps.sh`，确认适用于服务器发行版后运行。旧接口中文字体也需在服务器安装。
+浏览器 PDF 下载不依赖服务器 Chromium。旧 `/api/export-pdf` 接口已下线，Go 版固定返回 `410`。前端不再需要后端 Chromium，服务器也不需要安装 Chromium 或中文字体。
+
+## 服务器托管
+
+`backend/` 是唯一后端实现，单二进制、无第三方依赖。服务器不需要安装 Node.js（构建前端仍需）。
+
+用 PM2 托管：
+
+```bash
+pm2 start ./backend/bin/beanlabel-server --name beanlabel -- -root .
+pm2 save
+```
+
+用 systemd 托管：
+
+```ini
+[Unit]
+Description=BeanLabel Pro
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/beanlabel-pro
+ExecStart=/opt/beanlabel-pro/backend/bin/beanlabel-server -root /opt/beanlabel-pro
+Environment=PORT=2001
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+环境变量：`PORT`（默认 2001）、`LOG_LEVEL`（默认 info）、`APP_ROOT`。日志仍写入 `logs/combined.log` 与 `logs/error.log`，按 5MB/10MB 轮转。
+
+与旧 Node 版的行为差异见 [backend/README.md](../backend/README.md)。旧版 `server.js` 已移除，无 Node 回滚路径。
+
+## test-server 实际部署（2026-10-27）
+
+临时测试环境，暂不绑域名，直接用 IP 访问。
+
+| 项 | 值 |
+| --- | --- |
+| 实例 | 腾讯云轻量 `test-server`（lhins-i7xmi4xs，北京，Ubuntu 22.04，2C2G） |
+| 公网 IP | `81.70.206.145` |
+| 登录账号 | `ubuntu`（sudo 免密可用；root 直登被禁） |
+| 访问地址 | `http://81.70.206.145/`（80 端口） |
+| 程序目录 | `/opt/beanlabel`（`bin/` `dist/` `public/` `data/` `logs/`） |
+| 运行用户 | 系统用户 `beanlabel`，`AmbientCapabilities=CAP_NET_BIND_SERVICE` 绑定 80 |
+| 服务 | `systemctl {status,restart} beanlabel`，已 enable 开机自启 |
+| 数据 | `/opt/beanlabel/data/templates.json` |
+| 日志 | `/opt/beanlabel/logs/{combined,error}.log`，`journalctl -u beanlabel` |
+
+更新流程（本机）：
+
+```bash
+npm run build                                    # 重建 dist/，注意 VITE_API_URL 必须为空（同源 /api）
+node scripts/build-backend.mjs --target linux-amd64
+# 打包 bin/ dist/ public/ data/templates.json -> /tmp/bldeploy.tar.gz 后上传
+```
+
+服务器侧：
+
+```bash
+sudo tar xzf /tmp/bldeploy.tar.gz -C /opt/beanlabel   # 覆盖前先备份 data/templates.json
+sudo chown -R beanlabel:beanlabel /opt/beanlabel
+sudo systemctl restart beanlabel
+curl -fsS http://127.0.0.1/api/health
+```
+
+防火墙：轻量防火墙默认只放通 22 和 ICMP，80 端口需在控制台/API 单独添加 TCP 规则。机器上另有 1Panel 占用 8090，与本服务无关；若以后要接域名，建议由 1Panel 的 OpenResty 反代到 80 或改用 2001，避免端口冲突。
+
 
 ## GitHub 提交范围
 
