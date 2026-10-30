@@ -51,7 +51,12 @@ export const calculateAdjustedFontSize = (
   prefixWeight: string | number,
   dividerWeight: string | number,
   suffixWeight: string | number,
-  maxWidth: number
+  maxWidth: number,
+  /**
+   * inline：前缀、分隔符、后缀排在同一行，按三者的总宽度收缩；
+   * stacked：前缀/后缀上下分两行，按最长的一行收缩。
+   */
+  layout: 'inline' | 'stacked' = 'inline'
 ): number => {
   // 如果所有文字都为空，返回基础字体大小
   if (!prefix && !suffix && !divider) {
@@ -63,8 +68,10 @@ export const calculateAdjustedFontSize = (
   const dividerWidth = measureTextWidth(divider, baseFontSize, fontFamily, dividerWeight);
   const suffixWidth = measureTextWidth(suffix, baseFontSize, fontFamily, suffixWeight);
   
-  // 计算总宽度
-  const totalWidth = prefixWidth + dividerWidth + suffixWidth;
+  // 计算占用宽度：分两行时只看更宽的那一行
+  const totalWidth = layout === 'stacked'
+    ? Math.max(prefixWidth, suffixWidth)
+    : prefixWidth + dividerWidth + suffixWidth;
   
   // 如果总宽度不超过最大宽度，返回基础字体大小
   if (totalWidth <= maxWidth) {

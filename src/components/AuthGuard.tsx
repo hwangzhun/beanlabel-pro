@@ -57,14 +57,14 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children }) => {
     window.location.hash = '#/print';
   };
 
-  if (isAuthed === null) return <Center mih="100dvh"><Loader aria-label="加载中" /></Center>;
+  if (isAuthed === null) return <Center mih="100%"><Loader aria-label="加载中" /></Center>;
   if (isAuthed) return <>{children}</>;
   return <div className="login-page">
     <Card withBorder radius="xl" padding="xl" shadow="sm" w="100%" maw={420}>
       <Stack gap="lg">
         <Stack align="center" gap="xs">
           <ThemeIcon size={56} radius="xl" variant="light"><Lock size={26} /></ThemeIcon>
-          <Title order={1} size="h3" c="coffee.9">标签管理</Title>
+          <Title order={1} size="h3" c="leaf.9">标签管理</Title>
           <Text size="sm" c="dimmed">输入密码，管理你的咖啡标签</Text>
         </Stack>
         <form onSubmit={handleSubmit}>

@@ -1,6 +1,7 @@
 // 冒烟测试：验证后端核心 API 链路可用（需后端已启动）。
 // 用法：npm run smoke（需先 npm run backend:dev，或后端已在运行）
 // 环境变量：SMOKE_API_URL（默认 http://127.0.0.1:2001）、ADMIN_PASSWORD（默认"司马"）
+// 可选：SMOKE_RATE_LIMIT=1 时额外验证 AI 限流会返回 429（会消耗真实 AI 额度，默认跳过）
 
 const BASE = process.env.SMOKE_API_URL || 'http://127.0.0.1:2001';
 const PASSWORD = process.env.ADMIN_PASSWORD || '司马';
@@ -27,7 +28,7 @@ async function req(method, path, body, token) {
   });
   let data = null;
   try { data = await resp.json(); } catch { /* 非 JSON 响应 */ }
-  return { status: resp.status, data };
+  return { status: resp.status, data, headers: resp.headers };
 }
 
 async function main() {
@@ -70,6 +71,45 @@ async function main() {
     const del = await req('DELETE', `/api/templates/${testId}`, undefined, token);
     if (del.status === 200) pass('授权删除模板返回 200');
     else fail('授权删除模板', `status=${del.status}`);
+
+    // 8. 打印历史/统计已收紧为需登录
+    for (const path of ['/api/print-history', '/api/print-stats']) {
+      const unauth = await req('GET', path);
+      if (unauth.status === 401) pass(`未登录访问 ${path} 返回 401`);
+      else fail(`未登录访问 ${path}`, `status=${unauth.status}`);
+
+      const authed = await req('GET', path, undefined, token);
+      if (authed.status === 200) pass(`登录后访问 ${path} 返回 200`);
+      else fail(`登录后访问 ${path}`, `status=${authed.status}`);
+    }
+
+    // 9. 模板列表必须保持公开：打印台 #/print 免登录依赖它
+    const publicList = await req('GET', '/api/templates');
+    if (publicList.status === 200) pass('未登录读取模板列表返回 200（打印台依赖）');
+    else fail('未登录读取模板列表', `status=${publicList.status}`);
+
+    // 10. 可选：验证 AI 限流真的生效（会消耗真实 AI 额度，需显式开启）
+    if (process.env.SMOKE_RATE_LIMIT === '1') {
+      let hit429 = false;
+      for (let i = 0; i < 15 && !hit429; i += 1) {
+        const r = await req('POST', '/api/ai/flavor', { text: '柑橘、花香' }, token);
+        if (r.status === 401) {
+          fail('AI 限流', '鉴权失效，无法继续验证');
+          break;
+        }
+        if (r.status === 429) {
+          hit429 = true;
+          if (r.headers.get('retry-after') && r.data?.code) {
+            pass(`AI 限流生效（第 ${i + 1} 次触发 429，code=${r.data.code}）`);
+          } else {
+            fail('AI 限流', '429 缺少 Retry-After 或 code');
+          }
+        }
+      }
+      if (!hit429) {
+        fail('AI 限流', '连续 15 次调用仍未触发 429（AI_RATE_LIMIT_PER_MIN 可能被调大或已关闭）');
+      }
+    }
   }
 
   console.log(failures === 0 ? '\n冒烟测试通过 ✓' : `\n冒烟测试失败：${failures} 项未通过 ✗`);

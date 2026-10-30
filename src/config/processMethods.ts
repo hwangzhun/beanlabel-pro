@@ -15,6 +15,7 @@ export const PROCESS_METHODS: ProcessMethod[] = [
   { code: 'honey', name: '蜜处理' },
   { code: 'red_honey', name: '红蜜处理' },
   { code: 'cold_barrel_fermentation', name: '酒桶低温发酵' },
+  { code: 'triple_jasmine_scenting', name: '茉莉花三次窖制' },
   { code: 'aged', name: '陈年处理' },
   { code: 'wet-hulled', name: '湿刨' },
 ];

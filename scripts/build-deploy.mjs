@@ -22,6 +22,26 @@ function readTarget() {
   return { goos: goos || 'linux', goarch: archMap[goarch] || goarch || 'amd64' };
 }
 
+// 递归清空目录内容（保留目录本身）。
+// Windows 下部分安全删除/回收站机制对含大量文件的子目录会整体失败，
+// 这里退化为「先删文件、再由深到浅删空目录」，避免打包流程被中断。
+async function emptyDir(dir) {
+  if (!fs.existsSync(dir)) return;
+  try {
+    await fsp.rm(dir, { recursive: true, force: true });
+    return;
+  } catch {
+    console.warn('直接删除失败，改为逐条清理...');
+  }
+  for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+    const target = path.join(dir, entry.name);
+    if (entry.isDirectory()) await emptyDir(target);
+    else await fsp.unlink(target).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  }
+}
+
 async function copyDir(src, dest) {
   await fsp.mkdir(dest, { recursive: true });
   for (const entry of await fsp.readdir(src, { withFileTypes: true })) {
@@ -95,7 +115,7 @@ async function main() {
   const binaryName = goos === 'windows' ? 'beanlabel-server.exe' : 'beanlabel-server';
 
   console.log('清理旧的 deploy/ 目录...');
-  await fsp.rm(deployDir, { recursive: true, force: true });
+  await emptyDir(deployDir);
   await fsp.mkdir(deployDir, { recursive: true });
 
   // 1. 编译 Go 后端直接落到 deploy/bin/

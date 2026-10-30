@@ -30,6 +30,12 @@ func newTestEnv(t *testing.T) *testEnv {
 }
 
 func newTestEnvWithPassword(t *testing.T, adminPassword string) *testEnv {
+	return newTestEnvConfig(t, adminPassword, nil)
+}
+
+// newTestEnvConfig 与 newTestEnvWithPassword 相同，但允许在启动服务前调整配置，
+// 用于构造需要非零限流阈值的场景（零值配置时所有限流档位默认关闭）。
+func newTestEnvConfig(t *testing.T, adminPassword string, tweak func(*config.Config)) *testEnv {
 	t.Helper()
 
 	root := t.TempDir()
@@ -63,6 +69,9 @@ func newTestEnvWithPassword(t *testing.T, adminPassword string) *testEnv {
 		PublicDir:     filepath.Join(root, "public"),
 		AdminPassword: adminPassword,
 		CORSOrigins:   []string{"http://allowed.example"},
+	}
+	if tweak != nil {
+		tweak(cfg)
 	}
 
 	server := httptest.NewServer(httpapi.New(cfg, log, templates, history))
@@ -308,7 +317,7 @@ func TestPrintHistoryAndStats(t *testing.T) {
 	]`
 	mustWrite(t, filepath.Join(env.root, "logs", "print-history.json"), records)
 
-	status, body := env.do(t, http.MethodGet, "/api/print-history?page=1&limit=1", "")
+	status, body := env.doAuthed(t, http.MethodGet, "/api/print-history?page=1&limit=1", "")
 	if status != http.StatusOK {
 		t.Fatalf("打印历史失败: %d %s", status, body)
 	}
@@ -325,7 +334,7 @@ func TestPrintHistoryAndStats(t *testing.T) {
 		t.Fatalf("分页结果异常: %s", body)
 	}
 
-	status, body = env.do(t, http.MethodGet, "/api/print-stats", "")
+	status, body = env.doAuthed(t, http.MethodGet, "/api/print-stats", "")
 	if status != http.StatusOK {
 		t.Fatalf("打印统计失败: %d %s", status, body)
 	}
@@ -493,7 +502,7 @@ func TestPrintHistoryExtremeParams(t *testing.T) {
 		"page=abc&limit=xyz",
 		"page=999999999999999999999&limit=999999999999999999999",
 	} {
-		status, body := env.do(t, http.MethodGet, "/api/print-history?"+query, "")
+		status, body := env.doAuthed(t, http.MethodGet, "/api/print-history?"+query, "")
 		if status != http.StatusOK {
 			t.Fatalf("极端参数 %q 应返回 200，实际 %d %s", query, status, body)
 		}

@@ -1,6 +1,7 @@
 import { CoffeeBean } from '../types';
 import { getApiUrl, API_CONFIG } from '../config/api';
 import { getAuthToken } from '../config/auth';
+import { cooldownHint, parseRetryAfter } from '../utils/rateLimit';
 
 // 写操作附带会话鉴权头（登录后由后端签发）
 function authHeaders(): Record<string, string> {
@@ -31,6 +32,13 @@ async function apiRequest<T>(
 
     if (response.status === 401) {
       throw new Error('未授权，请重新登录');
+    }
+    if (response.status === 429) {
+      // 全局兜底限流：把原始状态码换成可读提示，并带上建议等待时长。
+      const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+      throw new Error(retryAfter
+        ? `请求过于频繁，${cooldownHint(retryAfter)}`
+        : '请求过于频繁，请稍后再试');
     }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);

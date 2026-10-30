@@ -1,6 +1,8 @@
 
 export type LabelSize = '105x74' | '60x85';
 export type BackgroundTheme = 'default' | 'kraft' | 'dark' | 'minimal';
+// 标签排版版本：同一套内容，两套不同的元素位置（两家店各一版）
+export type LabelVariant = 'storeA' | 'storeB';
 
 export interface CoffeeBean {
   id: string;
@@ -33,6 +35,8 @@ export interface CoffeeBean {
 
   // System/Print specific
   labelSize: LabelSize;
+  // 排版版本：缺省（老数据没有这个字段）按 storeA 渲染
+  labelVariant?: LabelVariant;
   backgroundTheme: BackgroundTheme;
   weight?: string;
   roastDate?: string;
@@ -57,6 +61,7 @@ export const INITIAL_BEAN: CoffeeBean = {
   acidityValue: 3, // 默认中性
   brewingMethod: 'pour_over',
   labelSize: '105x74',
+  labelVariant: 'storeA',
   backgroundTheme: 'default',
   name: '', // Fallback
   origin: '' // Fallback

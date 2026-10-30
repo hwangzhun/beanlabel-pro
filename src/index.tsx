@@ -3,10 +3,7 @@ import '@mantine/dates/styles.css';
 import '@mantine/notifications/styles.css';
 import './styles/app.css';
 import 'dayjs/locale/zh-cn';
-import { MantineProvider } from '@mantine/core';
 import { DatesProvider } from '@mantine/dates';
-import { Notifications } from '@mantine/notifications';
-import { theme } from './theme';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -19,11 +16,8 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <MantineProvider theme={theme} forceColorScheme="light">
-      <DatesProvider settings={{ locale: 'zh-cn', firstDayOfWeek: 1 }}>
-        <Notifications position="bottom-right" limit={3} />
-        <App />
-      </DatesProvider>
-    </MantineProvider>
+    <DatesProvider settings={{ locale: 'zh-cn', firstDayOfWeek: 1 }}>
+      <App />
+    </DatesProvider>
   </React.StrictMode>
 );

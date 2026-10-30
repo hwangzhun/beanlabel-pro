@@ -23,30 +23,98 @@ type API struct {
 	templates *store.Templates
 	history   *store.History
 	sessions  *sessionStore
+
+	// 限流与防滥用。各字段为 nil 表示对应档位未启用（阈值为 0）。
+	ipResolver  *ipResolver
+	aiLimit     *limiter
+	aiBudget    *dailyBudget
+	aiSlots     chan struct{}
+	loginGuard  *loginGuard
+	globalLimit *limiter
+	rlLog       *throttledLog
 }
 
-// New 组装路由并套上 CORS 与访问日志中间件。
+// New 组装路由并套上 CORS、访问日志与限流中间件。
 func New(cfg *config.Config, log *logging.Logger, templates *store.Templates, history *store.History) http.Handler {
-	api := &API{cfg: cfg, log: log, templates: templates, history: history, sessions: newSessionStore()}
+	api := &API{
+		cfg:         cfg,
+		log:         log,
+		templates:   templates,
+		history:     history,
+		sessions:    newSessionStore(),
+		ipResolver:  newIPResolver(cfg.TrustedProxies, log),
+		aiLimit:     newLimiter(cfg.AIIPLimitPerMinute),
+		aiBudget:    newDailyBudget(cfg.AIDailyBudget, cfg.AIBudgetTZ, log),
+		loginGuard:  newLoginGuard(cfg.LoginMaxFailures, time.Duration(cfg.LoginLockSeconds)*time.Second, cfg.LoginGlobalMaxFailures),
+		globalLimit: newLimiter(cfg.GlobalRatePerMinute),
+		rlLog:       newThrottledLog(),
+	}
+	if cfg.AIMaxConcurrency > 0 {
+		api.aiSlots = make(chan struct{}, cfg.AIMaxConcurrency)
+	}
+	api.logRateLimitConfig()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", api.health)
-	mux.HandleFunc("POST /api/auth/login", api.login)
-	mux.HandleFunc("POST /api/ai/flavor", api.withAuth(api.flavorAI))
-	mux.HandleFunc("POST /api/ai/name", api.withAuth(api.nameAI))
+	mux.HandleFunc("POST /api/auth/login", api.withLoginLimit(api.login))
+	mux.HandleFunc("POST /api/ai/flavor", api.withAuth(api.withAISlot(api.withAIRateLimit(api.flavorAI))))
+	mux.HandleFunc("POST /api/ai/name", api.withAuth(api.withAISlot(api.withAIRateLimit(api.nameAI))))
+	// 模板读接口保持公开：打印台 #/print 免登录，依赖它拉取标签库。
 	mux.HandleFunc("GET /api/templates", api.listTemplates)
 	mux.HandleFunc("POST /api/templates", api.withAuth(api.saveTemplate))
 	mux.HandleFunc("GET /api/templates/{id}", api.getTemplate)
 	mux.HandleFunc("DELETE /api/templates/{id}", api.withAuth(api.deleteTemplate))
-	mux.HandleFunc("GET /api/print-history", api.printHistory)
-	mux.HandleFunc("GET /api/print-stats", api.printStats)
+	// 打印历史与统计属于运营数据，打印台不使用，收紧为需登录。
+	mux.HandleFunc("GET /api/print-history", api.withAuth(api.printHistory))
+	mux.HandleFunc("GET /api/print-stats", api.withAuth(api.printStats))
 	mux.HandleFunc("/api/export-pdf", api.exportPDFRetired)
 	mux.HandleFunc("/api/", api.apiNotFound)
 
 	mux.Handle("/public/", http.StripPrefix("/public/", staticDir(cfg.PublicDir)))
 	mux.Handle("/", spaHandler{dist: cfg.DistDir, public: cfg.PublicDir})
 
-	return api.withCORS(api.withAccessLog(mux))
+	// 中间件由外到内：CORS → 访问日志 → 全局兜底限流 → 路由级限流 → 处理器。
+	// CORS 在最外层，预检 OPTIONS 直接 204 返回，不参与限流；
+	// 访问日志包住全局限流，429 才能以 status=429 落进日志。
+	var handler http.Handler = mux
+	handler = api.withGlobalLimit(handler)
+	handler = api.withAccessLog(handler)
+	return api.withCORS(handler)
+}
+
+// logRateLimitConfig 在启动时回显限流配置，并对关闭的档位给出显式告警。
+func (a *API) logRateLimitConfig() {
+	if a.log == nil {
+		return
+	}
+	a.log.Info("限流配置已加载", map[string]any{
+		"ai_ip_per_min":      a.cfg.AIIPLimitPerMinute,
+		"ai_daily_budget":    a.cfg.AIDailyBudget,
+		"ai_max_concurrency": a.cfg.AIMaxConcurrency,
+		"login_max_failures": a.cfg.LoginMaxFailures,
+		"login_lock_seconds": a.cfg.LoginLockSeconds,
+		"login_global_max":   a.cfg.LoginGlobalMaxFailures,
+		"global_per_min":     a.cfg.GlobalRatePerMinute,
+		"trusted_proxies":    a.cfg.TrustedProxies,
+		"budget_tz":          a.aiBudget.tzName(),
+		"budget_reset_at":    a.aiBudget.resetAtLabel(),
+	})
+
+	disabled := []struct {
+		name  string
+		value int
+	}{
+		{"AI_RATE_LIMIT_PER_MIN", a.cfg.AIIPLimitPerMinute},
+		{"AI_DAILY_BUDGET", a.cfg.AIDailyBudget},
+		{"AI_MAX_CONCURRENCY", a.cfg.AIMaxConcurrency},
+		{"LOGIN_MAX_FAILURES", a.cfg.LoginMaxFailures},
+		{"GLOBAL_RATE_LIMIT_PER_MIN", a.cfg.GlobalRatePerMinute},
+	}
+	for _, d := range disabled {
+		if d.value <= 0 {
+			a.log.Warn("限流档位未启用，存在被滥用风险", map[string]any{"env": d.name})
+		}
+	}
 }
 
 func (a *API) health(w http.ResponseWriter, _ *http.Request) {
@@ -106,6 +174,125 @@ func (a *API) withAccessLog(next http.Handler) http.Handler {
 			})
 		}
 	})
+}
+
+// withGlobalLimit 全局兜底限流：只覆盖 /api，并豁免有独立配额的接口。
+// 放在访问日志内层，这样被拒的请求也能以 status=429 记入日志。
+func (a *API) withGlobalLimit(next http.Handler) http.Handler {
+	if a.globalLimit == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api") || globalLimitExempt(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		key, _ := a.ipResolver.clientIP(r)
+		if ok, retry, _ := a.globalLimit.allow(key); !ok {
+			a.warnRateLimited("global", r, key, retry)
+			writeRateLimited(w, "请求过于频繁，请稍后再试", "rate_limited",
+				retry, a.cfg.GlobalRatePerMinute, 0, time.Now().Add(retry))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// globalLimitExempt 豁免有独立配额的接口，避免被兜底配额二次扣减。
+func globalLimitExempt(path string) bool {
+	return path == "/api/health" ||
+		path == "/api/auth/login" ||
+		strings.HasPrefix(path, "/api/ai/")
+}
+
+// withAIRateLimit AI 接口限流：先扣 IP 分钟配额，再扣全站每日预算。
+// 必须位于 withAuth 内层，未授权请求不消耗任何额度。
+func (a *API) withAIRateLimit(next http.HandlerFunc) http.HandlerFunc {
+	if a.aiLimit == nil && a.aiBudget == nil {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, _ := a.ipResolver.clientIP(r)
+
+		if a.aiLimit != nil {
+			ok, retry, remaining := a.aiLimit.allow(key)
+			if !ok {
+				a.warnRateLimited("ai_ip", r, key, retry)
+				writeRateLimited(w, "AI 调用过于频繁，请稍后再试", "ai_rate_limited",
+					retry, a.cfg.AIIPLimitPerMinute, 0, time.Now().Add(retry))
+				return
+			}
+			// 成功路径也回显配额，便于在浏览器里观察是否逼近阈值。
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(a.cfg.AIIPLimitPerMinute))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+		}
+
+		if a.aiBudget != nil {
+			ok, retry, remaining := a.aiBudget.take()
+			if !ok {
+				a.warnRateLimited("ai_daily", r, key, retry)
+				writeRateLimited(w, "今日 AI 调用额度已用完，请明天再试", "ai_daily_budget_exhausted",
+					retry, a.cfg.AIDailyBudget, 0, a.aiBudget.resetAt())
+				return
+			}
+			w.Header().Set("X-AI-Daily-Remaining", strconv.Itoa(remaining))
+		}
+
+		next(w, r)
+	}
+}
+
+// withAISlot AI 并发闸门：同时在飞的外呼不超过配置上限。
+// 超限立即 429 而不排队——排队会把前端 30s 超时顶爆，用户看到的是「超时」而非「繁忙」。
+func (a *API) withAISlot(next http.HandlerFunc) http.HandlerFunc {
+	if a.aiSlots == nil {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case a.aiSlots <- struct{}{}:
+			defer func() { <-a.aiSlots }()
+			next(w, r)
+		default:
+			retry := 2 * time.Second
+			a.warnRateLimited("ai_busy", r, "", retry)
+			writeRateLimited(w, "AI 服务繁忙，请稍后重试", "ai_busy",
+				retry, a.cfg.AIMaxConcurrency, 0, time.Now().Add(retry))
+		}
+	}
+}
+
+// withLoginLimit 登录防爆破：锁定检查在密码校验之前；通过响应码区分成败——
+// 401 计入失败次数（响应体仍是统一的「密码错误」，不泄露剩余次数），200 清零。
+func (a *API) withLoginLimit(next http.HandlerFunc) http.HandlerFunc {
+	if a.loginGuard == nil {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, _ := a.ipResolver.clientIP(r)
+
+		if locked, retry := a.loginGuard.locked(key); locked {
+			a.warnRateLimited("login", r, key, retry)
+			writeRateLimited(w, "登录尝试过于频繁，请稍后再试", "login_locked",
+				retry, 0, 0, time.Now().Add(retry))
+			return
+		}
+		// 全站失败速率过高（疑似撞库）时统一加延迟：只拖慢，不阻断管理员。
+		if a.loginGuard.overloaded() {
+			time.Sleep(500 * time.Millisecond)
+		}
+
+		rec := &statusRecorder{ResponseWriter: w}
+		next(rec, r)
+		switch rec.status {
+		case http.StatusOK:
+			a.loginGuard.succeed(key)
+		case http.StatusUnauthorized:
+			if locked, retry := a.loginGuard.fail(key); locked {
+				a.warnRateLimited("login", r, key, retry)
+			}
+		}
+	}
 }
 
 // formatDuration 输出便于阅读的耗时，避免亚毫秒请求全部显示为 0s。

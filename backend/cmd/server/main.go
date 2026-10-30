@@ -28,6 +28,11 @@ func main() {
 	}
 	defer log.Close()
 
+	// 配置解析期发现的问题（如限流参数非法）在日志就绪后统一输出。
+	for _, warning := range cfg.Warnings {
+		log.Warn("配置告警", map[string]any{"detail": warning})
+	}
+
 	templates, err := store.NewTemplates(cfg.TemplatesFile, log)
 	if err != nil {
 		log.Error("初始化模板存储失败", map[string]any{"error": err.Error()})

@@ -12,7 +12,7 @@ cp .env.example .env.local
 npm run dev:full
 ```
 
-打开 `http://localhost:2000`，后端默认监听 `2001`。AI 功能可选，需要在后端环境变量填写 `SILICONFLOW_API_KEY`。
+打开 `http://localhost:2000`，后端默认监听 `2001`。AI 功能可选，需要在后端环境变量填写 `AI_API_KEY`。
 
 局域网内的其他设备访问 `http://<本机局域网IP>:2000`。前端默认请求同源 `/api`，由 Vite 转发到后端，无需将 API 地址改为局域网 IP；请保持 `VITE_API_URL` 未设置或为空，并确保防火墙允许前端端口入站。修改 Vite 配置或环境变量后需重启开发服务。若通过 `PORT` 指定后端端口，请用同一环境启动 `npm run dev:full`，代理会使用该端口。
 
@@ -36,7 +36,8 @@ npm run dev:full
 ```text
 src/
   components/        界面及标签组件
-  config/            API、认证和标签配置
+  config/            API、认证、国家/烘焙度等基础配置
+  labels/            两家店各自的标签排版（storeA/storeB：配置 + 组件）
   services/          数据、AI 和 PDF 服务
   styles/            界面样式
   utils/             分页、队列、资源加载等工具
@@ -63,8 +64,20 @@ docs/                使用与部署说明
 | --- | --- |
 | `VITE_API_URL` | 默认留空，使用同源 /api；仅前后端分开部署时填写后端地址 |
 | `ADMIN_PASSWORD` | 管理页登录密码（服务端校验），必填，无默认值 |
-| `SILICONFLOW_API_KEY` | 可选 AI 密钥，仅存服务端，绝不下发到前端 |
+| `AI_API_KEY` | AI 密钥，仅存服务端，绝不下发到前端；留空则 AI 功能不可用 |
+| `AI_BASE_URL` | AI API 地址（OpenAI 兼容），默认 `https://api.siliconflow.cn/v1` |
+| `AI_MODEL` | 模型名称，默认 `Qwen/Qwen3-8B`，可改为 `deepseek-chat` 等 |
 | `CORS_ORIGINS` | 允许跨源访问的 Origin 白名单（逗号分隔）；留空表示仅同源 |
+| `AI_RATE_LIMIT_PER_MIN` | 单 IP 每分钟 AI 调用上限，默认 `10`，`0` 关闭 |
+| `AI_DAILY_BUDGET` | 全站每自然日 AI 调用总次数上限，默认 `300`，`0` 关闭 |
+| `AI_MAX_CONCURRENCY` | 并发的 AI 外呼数上限，默认 `4`，`0` 关闭 |
+| `AI_BUDGET_TZ` | 每日预算重置时区（如 `Asia/Shanghai`），留空用服务器本地时区 |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_SECONDS` | 同一 IP 连续失败多少次后锁定、锁多久，默认 `5` / `600` 秒 |
+| `LOGIN_GLOBAL_MAX_FAILURES` | 10 分钟内全站失败总数超阈值则统一加延迟，默认 `60` |
+| `GLOBAL_RATE_LIMIT_PER_MIN` | 其余 `/api` 的单 IP 兜底配额，默认 `240`，`0` 关闭 |
+| `TRUSTED_PROXIES` | 可信反代地址/CIDR，默认回环；`none` 表示不采信转发头 |
+
+限流全部在 Go 后端进程内完成：AI 与登录接口有独立配额，其余 `/api` 走全局兜底。超限返回 `429` 与 `Retry-After`，前端会提示「请 N 秒后再试」并让 AI 按钮进入倒计时冷却。所有阈值填 `0` 即关闭对应档位（启动日志会告警）。详细说明见 [backend/README.md](backend/README.md#限流与防滥用)。
 
 Vite 只会把 `VITE_*` 配置编译到浏览器代码中。管理页密码与 AI 密钥均为服务端变量，不再进入前端 bundle；写操作（新增/编辑/删除标签）与 AI 调用需登录后携带会话 token 访问后端。
 

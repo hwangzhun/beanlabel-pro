@@ -2,12 +2,12 @@ import React from 'react';
 import type { PrintJobItem } from '../types';
 import { Label } from './Label';
 import { X } from 'lucide-react';
-import { LABEL_CONFIG } from '../config/labelConfig';
+import { LABEL_CANVAS } from '../labels';
 import { A4, fitLabel, getPrintGrid, paginateQueue, type PrintPage } from '../utils/printLayout';
 
 export const A4Page: React.FC<{ page: PrintPage; onRemoveItem?: (id: string) => void }> = ({ page, onRemoveItem }) => {
   const grid = getPrintGrid(page.size);
-  const fit = fitLabel(LABEL_CONFIG.width, LABEL_CONFIG.height, page.size);
+  const fit = fitLabel(LABEL_CANVAS.width, LABEL_CANVAS.height, page.size);
   return (
     <div className="print-page relative bg-white shrink-0" data-print-page data-label-size={page.size}
       style={{ width: `${A4.width}mm`, height: `${A4.height}mm`, overflow: 'hidden' }}>
@@ -15,7 +15,7 @@ export const A4Page: React.FC<{ page: PrintPage; onRemoveItem?: (id: string) => 
         gridTemplateRows: `repeat(${grid.rows}, ${grid.height}mm)`, justifyContent: 'center', alignContent: 'start' }}>
         {page.items.map(item => (
           <div key={item.uniqueId} className="relative" style={{ width: `${grid.width}mm`, height: `${grid.height}mm`, overflow: 'hidden' }}>
-            <div style={{ position: 'absolute', left: fit.left, top: fit.top, width: LABEL_CONFIG.width, height: LABEL_CONFIG.height,
+            <div style={{ position: 'absolute', left: fit.left, top: fit.top, width: LABEL_CANVAS.width, height: LABEL_CANVAS.height,
               transform: `scale(${fit.scale})`, transformOrigin: 'top left' }}>
               <Label bean={item.bean} showBorder={false} />
             </div>

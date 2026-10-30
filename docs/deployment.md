@@ -120,6 +120,63 @@ curl -fsS http://127.0.0.1/api/health
 
 防火墙：轻量防火墙默认只放通 22 和 ICMP，80 端口需在控制台/API 单独添加 TCP 规则。机器上另有 1Panel 占用 8090，与本服务无关；若以后要接域名，建议由 1Panel 的 OpenResty 反代到 80 或改用 2001，避免端口冲突。
 
+## 限流与反向代理
+
+后端已内置三档限流（AI 单 IP + AI 每日预算 + 登录防爆破，另有全站兜底），参数见 `backend/README.md` 的「限流与防滥用」，默认值即可直接上线。
+
+按 IP 限流依赖真实客户端地址。80 端口前面若有 1Panel 的 OpenResty 反代（响应头出现 `Server: openresty` 即是此形态），必须在站点配置里透传客户端地址，否则所有请求都会被算成 `127.0.0.1`，退化成全局限流：
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Real-IP $remote_addr;
+```
+
+`TRUSTED_PROXIES` 默认 `127.0.0.1/32,::1/128`，同机反代无需修改；只有来自这些地址的请求才采信转发头，客户端自带的伪造头会被忽略。若前面还要加 CDN，把 CDN 回源网段一并加入该变量。
+
+自检方式：
+
+```bash
+# 连续调用应逐步逼近配额，超出后返回 429 + Retry-After
+TOKEN=$(curl -s -X POST http://127.0.0.1/api/auth/login -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$ADMIN_PASSWORD\"}" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+for i in $(seq 1 12); do
+  curl -s -o /dev/null -D - -X POST http://127.0.0.1/api/ai/flavor \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d '{"text":"柑橘"}' | grep -E 'HTTP/|Retry-After|X-RateLimit'
+done
+# 确认日志里的 ip 是真实客户端地址而不是 127.0.0.1
+grep '请求被限流' /opt/beanlabel/logs/combined.log | tail
+```
+
+## 调整限流阈值
+
+阈值写在服务根目录的 `.env` 里，由后端启动时读取（先 `.env` 后 `.env.local`，同名键以 `.env` 为准）。该文件被 `.gitignore` 忽略，也不随部署包下发，覆盖 `bin/`、`dist/`、`public/` 不会动它。
+
+```bash
+# 首次创建（线上此前没有这个文件）
+sudo -u beanlabel tee /opt/beanlabel/.env >/dev/null <<'EOF'
+AI_RATE_LIMIT_PER_MIN=10
+AI_DAILY_BUDGET=300
+GLOBAL_RATE_LIMIT_PER_MIN=240
+EOF
+sudo -u beanlabel chmod 600 /opt/beanlabel/.env
+```
+
+以后调整：改完数字必须重启进程才生效（会话存在内存里，重启后所有人需重新登录，挑低峰期做）。
+
+```bash
+sudo -u beanlabel vi /opt/beanlabel/.env     # 只改数字
+sudo systemctl restart beanlabel
+journalctl -u beanlabel -n 30 | grep 限流配置   # 核对生效值
+```
+
+注意：
+
+- `.env` 里**不要**写 `ADMIN_PASSWORD` / `AI_API_KEY`。线上这两个在 systemd 单元里，一旦 `.env` 也写了就会以 `.env` 为准，容易写错把登录或 AI 弄挂。
+- 值为 `0` 表示关闭该档限流，启动日志会告警具体哪几档被关；负数按 `0` 处理，非整数会回退默认值并记一条「配置告警」。
+- `.env` 属主必须是运行用户 `beanlabel`。读不到时不会报错，只会静默退回代码默认值，表现为「改了没反应」——用 `ls -l /opt/beanlabel/.env` 确认。
+- 每日预算按自然日重置，`AI_BUDGET_TZ` 留空则用服务器本地时区（线上是 UTC，需要按北京时间零点重置就填 `Asia/Shanghai`）。进程重启会让当日已用次数清零。
+
 
 ## GitHub 提交范围
 

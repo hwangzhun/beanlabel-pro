@@ -1,18 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Anchor, Badge, Button, Card, Group, Loader, Modal, NumberInput, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Anchor, Badge, Button, Card, Group, Loader, Modal, NumberInput, Stack, Tabs, Text, Title } from '@mantine/core';
 import { DateInput } from '@mantine/dates';
 import type { CoffeeBean, PrintJobItem } from '../types';
 import { A4PrintLayout } from './A4PrintLayout';
 import { ResponsiveScalePreview } from './ResponsiveScalePreview';
-import { Download, Plus, Edit3, Eye, Trash2, LayoutGrid, Printer, Search } from 'lucide-react';
+import { Download, Plus, Edit3, Eye, Trash2, LayoutGrid, Printer } from 'lucide-react';
 import { templateService } from '../services/db';
 import { createId } from '../utils/id';
 import { setNavigationGuard } from '../utils/navigationGuard';
 import { exportQueuePdf } from '../services/exportPdf';
-import { LABEL_CONFIG } from '../config/labelConfig';
+import { LABEL_PRINT_CONFIG } from '../labels';
 import { paginateQueue } from '../utils/printLayout';
 import { localToday, QUEUE_STORAGE_KEY, restorePrintQueue } from '../utils/printQueue';
-import { matchesTemplate, templateName, templateOrigin } from '../utils/templateDisplay';
+import { templateName, templateOrigin, templateVariantLabel } from '../utils/templateDisplay';
+import { groupCounts, groupTemplates } from '../utils/templateSearch';
+import { type TemplateGroupFilter } from '../config/templateGroups';
+import { TemplateFilters } from './TemplateFilters';
+import { CopyrightNotice } from './CopyrightNotice';
 
 const tabs = [{ id: 'templates', label: '选择标签', icon: LayoutGrid }, { id: 'queue', label: '打印队列', icon: Printer }, { id: 'preview', label: '预览', icon: Eye }] as const;
 
@@ -21,6 +25,7 @@ export const PrintView: React.FC = () => {
   const [queue, setQueue] = useState<PrintJobItem[]>(restorePrintQueue);
   const [activeTab, setActiveTab] = useState<'templates' | 'queue' | 'preview'>('templates');
   const [query, setQuery] = useState('');
+  const [group, setGroup] = useState<TemplateGroupFilter>('all');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
@@ -64,7 +69,7 @@ export const PrintView: React.FC = () => {
     event.preventDefault();
     if (!parameters || exportingRef.current || submittingRef.current) return;
     const count = Number(quantity);
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(count) || count < 1 || count > LABEL_CONFIG.print.maxQuantityPerAdd || (weight.trim() && (!Number.isSafeInteger(Number(weight)) || Number(weight) < 0))) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(count) || count < 1 || count > LABEL_PRINT_CONFIG.maxQuantityPerAdd || (weight.trim() && (!Number.isSafeInteger(Number(weight)) || Number(weight) < 0))) {
       setParameterError('请填写有效的烘焙日期、非负整数净含量和允许范围内的打印数量。'); return;
     }
     submittingRef.current = true;
@@ -81,9 +86,9 @@ export const PrintView: React.FC = () => {
   };
   const download = async () => {
     if (!queue.length || exportingRef.current) return;
-    exportingRef.current = true; setExporting(true); setError(''); setProgress('准备字体和图片…');
+    exportingRef.current = true; setExporting(true); setError(''); setProgress('准备中…');
     try {
-      const blob = await exportQueuePdf(queue, (current, total) => setProgress(`正在生成 ${current} / ${total} 页…`));
+      const blob = await exportQueuePdf(queue, (current, total) => setProgress(`生成中 ${current}/${total}`));
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       const url = URL.createObjectURL(blob);
       urlRef.current = url; downloadName.current = `coffee_labels_${localToday()}.pdf`;
@@ -96,7 +101,10 @@ export const PrintView: React.FC = () => {
   };
   const totalLabels = queue.reduce((sum, item) => sum + item.quantity, 0);
   const pages = paginateQueue(queue);
-  const visibleTemplates = templates.filter(bean => matchesTemplate(bean, query));
+  const counts = useMemo(() => groupCounts(templates, query), [templates, query]);
+  const sections = useMemo(() => groupTemplates(templates, query, group), [templates, query, group]);
+  const filtering = Boolean(query.trim()) || group !== 'all';
+  const clearFilters = () => { setQuery(''); setGroup('all'); };
 
   return <div className="workspace print-workspace">
     <header className="workspace-header">
@@ -112,20 +120,28 @@ export const PrintView: React.FC = () => {
     <main className="workspace-main">
       <section aria-label="选择标签" className="workspace-panel" data-visible={activeTab === 'templates'}>
         <Stack gap="md">
-          <Group justify="space-between"><Title order={2} size="h5">选择标签</Title><Badge color="gray" variant="light">{visibleTemplates.length} 款</Badge></Group>
-          <TextInput id="print-search" type="search" label="查找标签" placeholder="搜索名称或产地" leftSection={<Search size={17} />} value={query} onChange={event => setQuery(event.target.value)} />
+          <Group justify="space-between"><Title order={2} size="h5">选择标签</Title><Badge color="gray" variant="light">{counts.all} 款</Badge></Group>
+          <TemplateFilters inputId="print-search" query={query} onQueryChange={setQuery} group={group} onGroupChange={setGroup} counts={counts} />
           {loading ? <Group role="status" py="lg"><Loader size="sm" /><Text size="sm" c="dimmed">正在加载标签…</Text></Group>
             : loadError ? <Alert color="red" role="alert">{loadError}<Button onClick={loadTemplates} variant="subtle" size="xs">重新加载</Button></Alert>
-            : visibleTemplates.length === 0 ? <Text py="xl" ta="center" c="dimmed">{templates.length ? '没有匹配的标签' : '暂无标签，请前往标签管理创建。'}</Text>
-            : visibleTemplates.map(bean => <Card component="article" key={bean.id} withBorder radius="lg" padding="md">
-              <Text fw={700} c="coffee.9" className="template-title">{templateName(bean)}</Text>
-              <Text size="xs" c="dimmed" mt={6}>{templateOrigin(bean)} · {bean.roastLevel}</Text>
-              <Group gap="xs" mt="xs"><Badge variant="light">{bean.brewingMethod === 'espresso' ? '意式' : '手冲'}</Badge><Badge variant="outline" color="gray">{bean.labelSize || '105x74'} mm</Badge></Group>
-              <Group gap="xs" mt="md" grow>
-                <Button disabled={exporting} onClick={() => openParameters(bean)} leftSection={<Plus size={15} />}>加入队列</Button>
-                <Button variant="default" disabled={exporting} onClick={() => { window.location.hash = `#/edit?id=${encodeURIComponent(bean.id)}`; }}>编辑</Button>
+            : !sections.length ? <Stack align="center" gap="xs" py="xl">
+              <Text ta="center" c="dimmed">{templates.length ? '没有匹配的标签' : '暂无标签，请前往标签管理创建。'}</Text>
+              {filtering && <Button variant="subtle" size="xs" onClick={clearFilters}>清空筛选</Button>}
+            </Stack>
+            : sections.map(section => <section key={section.id} className="template-group" aria-label={`${section.name}分组`}>
+              <Group justify="space-between" align="center" gap="sm" className="template-group-head">
+                <Group gap="xs"><Text fw={600} c="coffee.9">{section.name}</Text><Badge size="sm" color="gray" variant="light">{section.templates.length}</Badge></Group>
               </Group>
-            </Card>)}
+              <Stack gap="sm">{section.templates.map(bean => <Card component="article" key={bean.id} withBorder radius="lg" padding="md">
+                <Text fw={700} c="coffee.9" className="template-title">{templateName(bean)}</Text>
+                <Text size="xs" c="dimmed" mt={6}>{templateOrigin(bean)} · {bean.roastLevel}</Text>
+                <Group gap="xs" mt="xs"><Badge variant="light">{bean.brewingMethod === 'espresso' ? '意式' : '手冲'}</Badge><Badge variant="outline" color="gray">{bean.labelSize || '105x74'} mm</Badge></Group>
+                <Group gap="xs" mt="md" grow>
+                  <Button disabled={exporting} onClick={() => openParameters(bean)} leftSection={<Plus size={15} />}>加入队列</Button>
+                  <Button variant="default" disabled={exporting} onClick={() => { window.location.hash = `#/edit?id=${encodeURIComponent(bean.id)}`; }}>编辑</Button>
+                </Group>
+              </Card>)}</Stack>
+            </section>)}
         </Stack>
       </section>
       <section aria-label="打印队列" className="workspace-panel" data-visible={activeTab === 'queue'}>
@@ -134,7 +150,7 @@ export const PrintView: React.FC = () => {
           {!queue.length ? <Stack align="center" gap="xs" py="xl"><Printer size={32} color="var(--mantine-color-coffee-4)" /><Text c="dimmed" size="sm">队列为空，请先选择标签。</Text></Stack> : queue.map(item => <Card component="article" key={item.id} withBorder radius="lg" padding="md">
             <Group justify="space-between" wrap="nowrap" align="start"><Text fw={700} className="template-title">{templateName(item.bean)}</Text><Badge variant="light" style={{ flexShrink: 0 }}>{item.quantity} 张</Badge></Group>
             <Text size="xs" c="dimmed" mt="sm">日期：{item.bean.roastDate}</Text>
-            <Text size="xs" c="dimmed" mt={4}>净含量：{item.bean.weight} · {item.bean.labelSize || '105x74'} mm</Text>
+            <Text size="xs" c="dimmed" mt={4}>净含量：{item.bean.weight} · {item.bean.labelSize || '105x74'} mm · {templateVariantLabel(item.bean)}</Text>
             <Group gap="xs" mt="md" grow><Button variant="light" disabled={exporting} onClick={() => openParameters(item.bean, item)}>修改参数</Button>
               <Button variant="subtle" color="red" disabled={exporting} onClick={() => setQueue(current => current.filter(job => job.id !== item.id))}>删除</Button></Group>
           </Card>)}
@@ -147,10 +163,11 @@ export const PrintView: React.FC = () => {
       </section>
     </main>
     <footer className="workspace-footer">
-      <Group justify="space-between" gap="sm">
-        <Text size="sm" c="dimmed" visibleFrom="sm">共 {queue.length} 项 · {totalLabels} 张标签 · {pages.length} 页 A4</Text>
+      <div className="workspace-footer-bar">
+        <Text size="sm" c="dimmed" visibleFrom="md">共 {queue.length} 项 · {totalLabels} 张标签 · {pages.length} 页 A4</Text>
         <Button size="md" onClick={download} disabled={!queue.length || exporting} loading={exporting} leftSection={<Download size={18} />} className="export-button">{exporting ? progress : '下载 PDF'}</Button>
-      </Group>
+        <div className="workspace-footer-meta"><CopyrightNotice /></div>
+      </div>
       {downloadUrl && <Anchor size="xs" display="block" ta="right" mt="xs" href={downloadUrl} download={downloadName.current} target="_blank" rel="noopener noreferrer">PDF 已生成，点此下载或打开</Anchor>}
     </footer>
     <Modal opened={parameters !== null} onClose={() => setParameters(null)} title="打印参数" closeButtonProps={{ 'aria-label': '关闭打印参数' }}>
@@ -159,7 +176,7 @@ export const PrintView: React.FC = () => {
           <Text size="sm" c="dimmed" className="template-title">{templateName(parameters.bean)}</Text>
           <DateInput id="print-roast-date" label="烘焙日期" name="roastDate" value={date || null} onChange={value => setDate(value || '')} valueFormat="YYYY-MM-DD" required clearable={false} ariaLabels={{ monthLevelControl: '选择月份', yearLevelControl: '选择年份', nextMonth: '下个月', previousMonth: '上个月', nextYear: '下一年', previousYear: '上一年', nextDecade: '下十年', previousDecade: '上十年' }} popoverProps={{ withinPortal: false }} />
           <NumberInput label="净含量（g）" name="weight" type="text" inputMode="numeric" min={0} step={1} allowDecimal={false} allowNegative={false} value={weight} onChange={value => setWeight(String(value))} placeholder="0" />
-          <NumberInput label="数量（张）" name="quantity" inputMode="numeric" min={1} max={LABEL_CONFIG.print.maxQuantityPerAdd} step={1} allowDecimal={false} allowNegative={false} value={quantity} onChange={value => setQuantity(typeof value === 'bigint' ? String(value) : value)} required description={`每次最多 ${LABEL_CONFIG.print.maxQuantityPerAdd} 张`} />
+          <NumberInput label="数量（张）" name="quantity" inputMode="numeric" min={1} max={LABEL_PRINT_CONFIG.maxQuantityPerAdd} step={1} allowDecimal={false} allowNegative={false} value={quantity} onChange={value => setQuantity(typeof value === 'bigint' ? String(value) : value)} required description={`每次最多 ${LABEL_PRINT_CONFIG.maxQuantityPerAdd} 张`} />
           {parameterError && <Alert color="red" role="alert">{parameterError}</Alert>}
           <Button type="submit" disabled={exporting} fullWidth size="md">{parameters.jobId ? '保存参数' : '确认加入队列'}</Button>
         </Stack>

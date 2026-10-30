@@ -10,9 +10,10 @@ import { Plus, Printer, LogOut, ArrowLeft, Edit3, Eye, Maximize2, Save } from 'l
 import { templateService } from '../services/db';
 import { createId } from '../utils/id';
 import { logout } from './AuthGuard';
-import { templateName } from '../utils/templateDisplay';
+import { templateName, templateVariantLabel } from '../utils/templateDisplay';
 import { getCountryByCode } from '../config/countries';
 import { clearNavigationGuard, setNavigationGuard } from '../utils/navigationGuard';
+import { normalizeGroup, TEMPLATE_GROUPS } from '../config/templateGroups';
 
 export const DesktopView: React.FC = () => {
   const [bean, setBean] = useState<CoffeeBean>({ ...INITIAL_BEAN });
@@ -127,10 +128,18 @@ export const DesktopView: React.FC = () => {
   return <div className="workspace manage-workspace" data-view={view}>
     <header className="workspace-header manage-header">
       <div className="manage-heading">
-        {view === 'editor' && <Button disabled={locked} variant="subtle" onClick={backToLibrary} leftSection={<ArrowLeft size={16} />}>返回标签库</Button>}
+        {view === 'editor' && <Button
+          disabled={locked}
+          variant="subtle"
+          onClick={backToLibrary}
+          leftSection={<ArrowLeft size={16} />}
+          className="manage-back-button"
+          classNames={{ label: 'manage-back-label', section: 'manage-back-section' }}
+          aria-label="返回标签库"
+        >返回标签库</Button>}
         <div className="manage-title-block">
-          <Title ref={titleRef} tabIndex={-1} order={1} size="h3" c="coffee.9" className="manage-page-title">{view === 'library' ? '标签库' : (bean.id === 'new' ? '新建标签' : templateName(bean))}</Title>
-          <Text size="xs" c="dimmed" mt={4}>{view === 'library' ? `共 ${templates.length} 个标签 · 为每一款咖啡留住风味` : '编辑标签 · 日期和重量在打印队列中设置'}</Text>
+          <Title ref={titleRef} tabIndex={-1} order={1} size="h3" c="leaf.9" className="manage-page-title">{view === 'library' ? '标签库' : (bean.id === 'new' ? '新建标签' : templateName(bean))}</Title>
+          <Text size="xs" c="dimmed" mt={4}>{view === 'library' ? `共 ${templates.length} 个标签 · ${TEMPLATE_GROUPS.map(group => `${group.name} ${templates.filter(bean => normalizeGroup(bean.labelVariant) === group.id).length}`).join(' · ')}` : '编辑标签 · 日期和重量在打印队列中设置'}</Text>
         </div>
       </div>
       <Group gap="xs" className="manage-header-actions">
@@ -156,7 +165,7 @@ export const DesktopView: React.FC = () => {
         </section>
         <section aria-label="标签实时预览" className="manage-preview-panel" data-visible={activeTab === 'preview'}>
           <Group justify="space-between" gap="xs" wrap="nowrap">
-            <div><Title order={2} size="h5" c="coffee.9">标签实时预览</Title><Text size="xs" c="dimmed" mt={6}>{(bean.labelSize || '105x74').replace('x', ' × ')} mm · {bean.labelSize === '60x85' ? '竖版' : '横版'}</Text></div>
+            <div><Title order={2} size="h5" c="leaf.9">标签实时预览</Title><Text size="xs" c="dimmed" mt={6}>{(bean.labelSize || '105x74').replace('x', ' × ')} mm · {bean.labelSize === '60x85' ? '竖版' : '横版'} · {templateVariantLabel(bean)}</Text></div>
             <Button size="xs" variant="subtle" leftSection={<Maximize2 size={14} />} onClick={() => setExpanded(true)}>放大预览</Button>
           </Group>
           {preview()}

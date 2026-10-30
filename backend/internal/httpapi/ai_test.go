@@ -50,6 +50,12 @@ func TestParseAINameResponse(t *testing.T) {
 	}{
 		{"两行输出", "英文前缀：Ethiopia\n英文后缀：Yirgacheffe", "Ethiopia", "Yirgacheffe"},
 		{"仅前缀", "英文前缀：Ethiopia", "Ethiopia", ""},
+		{"仅后缀且前缀留空", "英文前缀：\n英文后缀：Bold", "", "Bold"},
+		{"仅后缀且缺前缀行", "英文后缀：Bold", "", "Bold"},
+		{"占位词括号空", "英文前缀：（空）\n英文后缀：Bold", "", "Bold"},
+		{"占位词N/A", "英文前缀：N/A\n英文后缀：Bold", "", "Bold"},
+		{"占位词无", "英文前缀：无\n英文后缀：Bold", "", "Bold"},
+		{"Markdown加粗", "**英文前缀：** Ethiopia\n**英文后缀：** Yirgacheffe", "Ethiopia", "Yirgacheffe"},
 		{"单行兜底点分隔", "英文名：Ethiopia · Yirgacheffe", "Ethiopia", "Yirgacheffe"},
 	}
 	for _, c := range okCases {
@@ -61,7 +67,7 @@ func TestParseAINameResponse(t *testing.T) {
 		})
 	}
 
-	for _, c := range []string{"", "无关文本"} {
+	for _, c := range []string{"", "无关文本", "英文前缀：\n英文后缀：", "英文前缀：（未填写）\n英文后缀：无"} {
 		if _, _, ok := parseAINameResponse(c); ok {
 			t.Fatalf("parseAINameResponse(%q) 应返回 ok=false，实际 ok=true", c)
 		}

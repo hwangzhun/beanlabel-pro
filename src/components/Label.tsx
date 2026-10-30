@@ -1,9 +1,8 @@
 
 import React from 'react';
 import { CoffeeBean } from '../types';
-import { LABEL_CONFIG } from '../config/labelConfig';
+import { buildNameDisplay, getCountryText, getLabelConfig, getLabelSlots } from '../labels';
 import { Mountain, Flame, Droplets, Bean, Coffee } from 'lucide-react';
-import { getCountryByCode, getCountryFlagPath } from '../config/countries';
 import { getRoastLevelByName, getRoastLevelSvgPath } from '../config/roastLevels';
 import { getProcessMethodByName, getProcessMethodPath } from '../config/processMethods';
 import { getAcidityLevelByValue, getAcidityLevelPngPath } from '../config/acidityLevels';
@@ -16,8 +15,14 @@ interface LabelProps {
   showBorder?: boolean;
 }
 
+// 冲煮建议图（public/brewing_suggestions/*.png）的原始高度，用于裁剪顶部印章
+const METHOD_IMAGE_HEIGHT = 609;
+
 export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
-  const { width, height, elements, styles } = LABEL_CONFIG;
+  // 排版版本：老数据没有 labelVariant 字段时回落到店铺 A
+  const config = getLabelConfig(bean.labelVariant);
+  const { width, height, elements, styles } = config;
+  const slots = getLabelSlots(bean.labelVariant);
   const [fontRevision, setFontRevision] = React.useState(0);
   React.useEffect(() => {
     let active = true;
@@ -30,10 +35,6 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
   const [processMethodError, setProcessMethodError] = React.useState(false);
   const [altitudeImgError, setAltitudeImgError] = React.useState(false);
   const [acidityImgError, setAcidityImgError] = React.useState(false);
-  
-  // 用于测量中文风味描述的实际高度
-  const flavorCnRef = React.useRef<HTMLDivElement>(null);
-  const [flavorCnHeight, setFlavorCnHeight] = React.useState(0);
   
   // 计算风味描述框的宽度（画布的一半，考虑起始位置）
   const flavorBoxWidth = width / 2 - elements.flavorCn.x;
@@ -89,17 +90,6 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
     });
   };
   
-  // 测量中文风味描述的实际高度
-  React.useLayoutEffect(() => {
-    if (flavorCnRef.current) {
-      const height = flavorCnRef.current.offsetHeight;
-      setFlavorCnHeight(height);
-    }
-  }, [bean.flavorCn, flavorBoxWidth, fontRevision]);
-  
-  // 计算英文风味描述的位置（中文描述底部 + 间距）
-  const flavorEnTop = elements.flavorCn.y + flavorCnHeight + styles.flavorGap;
-
   // 切换烘焙度时重置错误态（避免选到不存在的SVG后切回仍不显示）
   React.useEffect(() => {
     setRoastLevelSvgError(false);
@@ -120,94 +110,49 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
     setAcidityImgError(false);
   }, [bean.acidityValue]);
 
-  // 生成名称的展示逻辑：空时显示占位，输入后只展示实际内容，并按规则显示分隔符
-  const buildNameDisplay = (prefix: string, suffix: string, placeholderPrefix: string, placeholderSuffix: string) => {
-    const safePrefix = prefix || '';
-    const safeSuffix = suffix || '';
-    const hasPrefix = safePrefix.trim().length > 0;
-    const hasSuffix = safeSuffix.trim().length > 0;
-    const hasAny = hasPrefix || hasSuffix;
-
-    return {
-      prefixText: hasPrefix ? safePrefix : (hasAny ? '' : placeholderPrefix),
-      suffixText: hasSuffix ? safeSuffix : (hasAny ? '' : placeholderSuffix),
-      divider: (hasPrefix && hasSuffix) || !hasAny ? '·' : ''
-    };
-  };
-
-  const cnNameDisplay = buildNameDisplay(bean.nameCnPrefix, bean.nameCnSuffix, '前缀', '后缀');
-  const enNameDisplay = buildNameDisplay(bean.nameEnPrefix, bean.nameEnSuffix, 'Prefix', 'Suffix');
+  // 名称展示数据：空时显示占位，输入后只展示实际内容；分隔符由各店配置决定
+  const cnNameDisplay = buildNameDisplay(bean.nameCnPrefix, bean.nameCnSuffix, '前缀', '后缀', styles.nameDivider.cn);
+  const enNameDisplay = buildNameDisplay(bean.nameEnPrefix, bean.nameEnSuffix, 'Prefix', 'Suffix', styles.nameDivider.en);
 
   // 计算最大可用宽度（画面宽度的一半减去起始位置）
   const maxNameWidth = width / 2 - elements.nameCn.x;
 
-  // 计算中文名调整后的字体大小
+  // 计算中文名调整后的字体大小（分两行时只看更宽的那一行，不会因为两行相加而白缩字号）
   const cnAdjustedFontSize = React.useMemo(() => {
+    const stacked = styles.nameLayout.cn === 'stacked';
     return calculateAdjustedFontSize(
       cnNameDisplay.prefixText || '',
       cnNameDisplay.suffixText || '',
-      cnNameDisplay.divider || '',
+      stacked ? '' : (cnNameDisplay.divider || ''),
       styles.nameCnFontSize,
       LABEL_FONT_FAMILY,
       300, // font-light
       700, // font-bold (分隔符)
       700, // font-bold (后缀)
-      maxNameWidth - (cnNameDisplay.divider ? 16 : 0)
+      maxNameWidth - (!stacked && cnNameDisplay.divider ? 16 : 0),
+      styles.nameLayout.cn
     );
-  }, [cnNameDisplay.prefixText, cnNameDisplay.suffixText, cnNameDisplay.divider, styles.nameCnFontSize, maxNameWidth, fontRevision]);
+  }, [cnNameDisplay.prefixText, cnNameDisplay.suffixText, cnNameDisplay.divider, styles.nameCnFontSize, styles.nameLayout.cn, maxNameWidth, fontRevision]);
 
   // 计算英文名调整后的字体大小
   const enAdjustedFontSize = React.useMemo(() => {
+    const stacked = styles.nameLayout.en === 'stacked';
     return calculateAdjustedFontSize(
       enNameDisplay.prefixText || '',
       enNameDisplay.suffixText || '',
-      enNameDisplay.divider || '',
+      stacked ? '' : (enNameDisplay.divider || ''),
       styles.nameEnFontSize,
       LABEL_FONT_FAMILY,
       300, // font-light
       700, // font-bold (分隔符)
       700, // font-bold (后缀)
-      maxNameWidth - (enNameDisplay.divider ? 16 : 0)
+      maxNameWidth - (!stacked && enNameDisplay.divider ? 16 : 0),
+      styles.nameLayout.en
     );
-  }, [enNameDisplay.prefixText, enNameDisplay.suffixText, enNameDisplay.divider, styles.nameEnFontSize, maxNameWidth, fontRevision]);
+  }, [enNameDisplay.prefixText, enNameDisplay.suffixText, enNameDisplay.divider, styles.nameEnFontSize, styles.nameLayout.en, maxNameWidth, fontRevision]);
 
-  // 国家国旗组件
-  const CountryFlag = () => {
-    const [flagError, setFlagError] = React.useState(false);
-
-    // 切换国家时重置错误态（同理避免错误态粘住）
-    React.useEffect(() => {
-      setFlagError(false);
-    }, [bean.country]);
-    
-    if (!bean.country) {
-      return (
-        <div className="w-32 h-20 bg-gray-200 border border-gray-400 flex items-center justify-center text-[10px] text-gray-500 rounded-sm">
-          FLAG
-        </div>
-      );
-    }
-    
-    const country = getCountryByCode(bean.country);
-    if (!country || flagError) {
-      return (
-        <div className="w-32 h-20 bg-gray-200 border border-gray-400 flex items-center justify-center text-[10px] text-gray-500 rounded-sm">
-          FLAG
-        </div>
-      );
-    }
-    
-    const flagPath = getCountryFlagPath(country.code);
-    return (
-      <img 
-        key={flagPath}
-        src={flagPath} 
-        alt={country.nameCn}
-        className="object-contain"
-        onError={() => setFlagError(true)}
-      />
-    );
-  };
+  // 左上角国家位的文字内容（供各店的 Country slot 使用）
+  const countryText = React.useMemo(() => getCountryText(bean.country), [bean.country]);
 
   const ParamIconPlaceholder = ({ type }: { type: string }) => {
      // Using Lucide icons as placeholders for now
@@ -225,9 +170,8 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
         setImgError(false);
       }, [method]);
       
-      const imgPath = method === 'espresso' 
-        ? '/brewing_suggestions/espresso.png'
-        : '/brewing_suggestions/pour-over.png';
+      // 版本不同用的底图不同：店铺 A 是带印章的原图，店铺 B 是只有冲煮信息的 *_other
+      const imgPath = `/brewing_suggestions/${method === 'espresso' ? 'espresso' : 'pour-over'}${styles.method.imageSuffix}.png`;
       
       if (imgError) {
         return (
@@ -270,57 +214,14 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
         {/* Debug Grid/Border */}
         {showBorder && <div className="absolute inset-0 border border-gray-200 pointer-events-none z-50"></div>}
 
-        {/* 1. Country */}
-        <div 
-            className="absolute flex items-center"
-            style={{ left: elements.country.x, top: elements.country.y }}
-        >
-            <CountryFlag />
-        </div>
+        {/* 1. Country —— 由当前版本的 Country slot 决定（组合图 / 纯文字 / 以后的新做法） */}
+        <slots.Country bean={bean} config={config} countryText={countryText} />
 
-        {/* 2. CN Name */}
-        <div 
-            className="absolute flex items-baseline"
-            style={{ left: elements.nameCn.x, bottom: elements.nameCn.y }}
-        >
-            {cnNameDisplay.prefixText && (
-              <span className="font-sans font-light" style={{ fontSize: cnAdjustedFontSize, color: styles.colors.nameCnPrefix }}>
-                  {cnNameDisplay.prefixText}
-              </span>
-            )}
-            {cnNameDisplay.divider && (
-              <span className="mx-2 font-bold" style={{ fontSize: cnAdjustedFontSize, color: styles.colors.nameCnDivider }}>
-                  {cnNameDisplay.divider}
-              </span>
-            )}
-            {cnNameDisplay.suffixText && (
-              <span className="font-sans font-bold" style={{ fontSize: cnAdjustedFontSize, color: styles.colors.nameCnSuffix }}>
-                  {cnNameDisplay.suffixText}
-              </span>
-            )}
-        </div>
+        {/* 2. CN Name —— 由当前版本的 NameCn slot 决定 */}
+        <slots.NameCn bean={bean} config={config} display={cnNameDisplay} fontSize={cnAdjustedFontSize} maxWidth={maxNameWidth} />
 
-        {/* 3. EN Name */}
-        <div 
-            className="absolute flex items-baseline"
-            style={{ left: elements.nameEn.x, top: elements.nameEn.y }}
-        >
-            {enNameDisplay.prefixText && (
-              <span className="font-serif font-light" style={{ fontSize: enAdjustedFontSize, color: styles.colors.nameEnPrefix }}>
-                  {enNameDisplay.prefixText}
-              </span>
-            )}
-            {enNameDisplay.divider && (
-              <span className="mx-2 font-bold" style={{ fontSize: enAdjustedFontSize, color: styles.colors.nameEnDivider }}>
-                  {enNameDisplay.divider}
-              </span>
-            )}
-            {enNameDisplay.suffixText && (
-              <span className="font-serif font-bold" style={{ fontSize: enAdjustedFontSize, color: styles.colors.nameEnSuffix }}>
-                  {enNameDisplay.suffixText}
-              </span>
-            )}
-        </div>
+        {/* 3. EN Name —— 由当前版本的 NameEn slot 决定 */}
+        <slots.NameEn bean={bean} config={config} display={enNameDisplay} fontSize={enAdjustedFontSize} maxWidth={maxNameWidth} />
 
         {/* 4. Parameters */}
         <div 
@@ -459,15 +360,17 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
             }}
         />
 
-        {/* 5. Flavor CN */}
+        {/* 5-6. Flavor（中文在上、英文紧随其下）
+            间距用 flex 的 row-gap 表达，由浏览器排版保证「英文永远距中文文字底部 flavorGap」，
+            中文换行时英文自动顺延；预览、浏览器打印、html2canvas 导出 PDF 三处完全一致（不再靠 JS 量高度） */}
         <div 
-            ref={flavorCnRef}
-            className="absolute"
+            className="absolute flex flex-col"
             style={{ 
                 left: elements.flavorCn.x, 
                 top: elements.flavorCn.y,
                 width: flavorBoxWidth,
-                minHeight: styles.flavorCnBoxHeight
+                rowGap: styles.flavorGap,
+                alignItems: 'flex-start'
             }}
         >
             <div 
@@ -498,25 +401,16 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
                     {formatTextWithStrictLineBreak(bean.flavorCn || "风味描述中文...", true) || bean.flavorCn || "风味描述中文..."}
                 </p>
             </div>
-        </div>
 
-        {/* 6. Flavor EN - 位置根据中文描述高度动态计算 */}
-        <div 
-            className="absolute"
-            style={{ 
-                left: elements.flavorEn.x, 
-                top: flavorEnTop,
-                width: flavorBoxWidth,
-                minHeight: styles.flavorEnBoxHeight
-            }}
-        >
             <div 
                 className={`w-full rounded-lg overflow-hidden ${styles.flavorEnBoxShowBorder ? 'border-2 border-coffee-800' : ''}`}
                 style={{ 
                     backgroundColor: 'rgba(255, 255, 255, 0.9)',
                     display: 'flex',
                     alignItems: 'flex-start',
-                    padding: 0
+                    padding: 0,
+                    // 保留英文风味自己的 x 与中文风味的差值，两版排版各自生效
+                    marginLeft: elements.flavorEn.x - elements.flavorCn.x
                 }}
             >
                 <p 
@@ -565,12 +459,18 @@ export const Label: React.FC<LabelProps> = ({ bean, showBorder = true }) => {
             })()}
         </div>
 
-        {/* 8. Method */}
+        {/* 8. Method —— 冲煮建议图；cropTop > 0 时裁掉图片顶部的店铺印章 */}
         <div 
             className="absolute"
-            style={{ left: elements.method.x, top: elements.method.y }}
+            style={{ left: elements.method.x, top: elements.method.y + styles.method.cropTop }}
         >
-            <MethodIcon method={bean.brewingMethod} />
+            {styles.method.cropTop > 0 ? (
+                <div style={{ height: METHOD_IMAGE_HEIGHT - styles.method.cropTop, overflow: 'hidden' }}>
+                    <div style={{ marginTop: -styles.method.cropTop }}>
+                        <MethodIcon method={bean.brewingMethod} />
+                    </div>
+                </div>
+            ) : <MethodIcon method={bean.brewingMethod} />}
         </div>
 
         {/* 9. 最佳赏味期限 */}

@@ -12,6 +12,7 @@ coverage/
 # Local configuration; only examples belong in Git
 .env
 .env.*
+.env*
 !.env.example
 
 # User data and runtime logs
