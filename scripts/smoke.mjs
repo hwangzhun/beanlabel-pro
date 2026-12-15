@@ -1,9 +1,9 @@
 // 冒烟测试：验证后端核心 API 链路可用（需后端已启动）。
 // 用法：npm run smoke（需先 npm run backend:dev，或后端已在运行）
-// 环境变量：SMOKE_API_URL（默认 http://127.0.0.1:2001）、ADMIN_PASSWORD（默认"司马"）
+// 环境变量：SMOKE_API_URL（默认 http://127.0.0.1:18081）、ADMIN_PASSWORD（默认"司马"）
 // 可选：SMOKE_RATE_LIMIT=1 时额外验证 AI 限流会返回 429（会消耗真实 AI 额度，默认跳过）
 
-const BASE = process.env.SMOKE_API_URL || 'http://127.0.0.1:2001';
+const BASE = process.env.SMOKE_API_URL || 'http://127.0.0.1:18081';
 const PASSWORD = process.env.ADMIN_PASSWORD || '司马';
 
 let failures = 0;

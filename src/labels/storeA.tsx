@@ -29,9 +29,9 @@ export const LABEL_CONFIG_STORE_A: LabelConfig = {
     // 9. 冲煮建议图
     method: { x: 690, y: 140 },
     // 10. 最佳赏味期限
-    bestBefore: { x: 35, y: 830 },
+    bestBefore: { x: 35, y: 815 },
     // 11. 烘焙日期
-    roastDate: { x: 35, y: 800 },
+    roastDate: { x: 35, y: 785 },
     // 12. 净含量
     weight: { x: 527, y: 487 },
   },

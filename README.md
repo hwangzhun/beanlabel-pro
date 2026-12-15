@@ -8,13 +8,15 @@
 
 ```bash
 npm ci
-cp .env.example .env.local
+cp .env.example .env
 npm run dev:full
 ```
 
-打开 `http://localhost:2000`，后端默认监听 `2001`。AI 功能可选，需要在后端环境变量填写 `AI_API_KEY`。
+打开 `http://localhost:18080`，后端默认监听 `18081`（可用 `VITE_PORT` / `PORT` 覆盖）。AI 功能可选，需要在后端环境变量填写 `AI_API_KEY`。
 
-局域网内的其他设备访问 `http://<本机局域网IP>:2000`。前端默认请求同源 `/api`，由 Vite 转发到后端，无需将 API 地址改为局域网 IP；请保持 `VITE_API_URL` 未设置或为空，并确保防火墙允许前端端口入站。修改 Vite 配置或环境变量后需重启开发服务。若通过 `PORT` 指定后端端口，请用同一环境启动 `npm run dev:full`，代理会使用该端口。
+局域网内的其他设备访问 `http://<本机局域网IP>:18080`。前端默认请求同源 `/api`，由 Vite 转发到后端，无需将 API 地址改为局域网 IP；请保持 `VITE_API_URL` 未设置或为空，并确保防火墙允许前端端口入站。修改 Vite 配置或环境变量后需重启开发服务。
+
+端口默认取 15000 以上，是为了避开 Windows 在启用 Hyper-V / WSL2 / Docker Desktop 后成段预留的端口（这些预留段会让 `bind` 直接报 `EACCES` / 10013，例如 2000、2001 就可能整体落在预留段 1915~2014 内）。需要换端口时改 `.env` 里的 `VITE_PORT`（前端）和 `PORT`（后端）即可，Vite 代理会随 `PORT` 联动，无需再改代码；排查端口状态可用 `netsh int ipv4 show excludedportrange protocol=tcp`。
 
 ## 常用命令
 

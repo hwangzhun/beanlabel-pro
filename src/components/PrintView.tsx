@@ -4,7 +4,7 @@ import { DateInput } from '@mantine/dates';
 import type { CoffeeBean, PrintJobItem } from '../types';
 import { A4PrintLayout } from './A4PrintLayout';
 import { ResponsiveScalePreview } from './ResponsiveScalePreview';
-import { Download, Plus, Edit3, Eye, Trash2, LayoutGrid, Printer } from 'lucide-react';
+import { Download, Plus, Edit3, Eye, Trash2, LayoutGrid, Printer, Info } from 'lucide-react';
 import { templateService } from '../services/db';
 import { createId } from '../utils/id';
 import { setNavigationGuard } from '../utils/navigationGuard';
@@ -16,7 +16,6 @@ import { templateName, templateOrigin, templateVariantLabel } from '../utils/tem
 import { groupCounts, groupTemplates } from '../utils/templateSearch';
 import { type TemplateGroupFilter } from '../config/templateGroups';
 import { TemplateFilters } from './TemplateFilters';
-import { CopyrightNotice } from './CopyrightNotice';
 
 const tabs = [{ id: 'templates', label: '选择标签', icon: LayoutGrid }, { id: 'queue', label: '打印队列', icon: Printer }, { id: 'preview', label: '预览', icon: Eye }] as const;
 
@@ -110,7 +109,10 @@ export const PrintView: React.FC = () => {
     <header className="workspace-header">
       <Group justify="space-between" gap="sm">
         <div><Group gap="xs"><Title order={1} size="h3" c="coffee.9">打印台</Title><Badge variant="light">{pages.length} 页 · {totalLabels} 张</Badge></Group><Text size="xs" c="dimmed" mt={4}>选择咖啡标签，轻松准备每一份出品</Text></div>
-        <Button variant="light" disabled={exporting} onClick={() => { window.location.hash = '#/edit'; }} leftSection={<Edit3 size={16} />}>标签管理</Button>
+        <Group gap="xs" className="print-header-actions">
+          <Button variant="subtle" disabled={exporting} onClick={() => { window.location.hash = '#/about'; }} leftSection={<Info size={16} />} className="icon-button" aria-label="关于"><span className="icon-button-text">关于</span></Button>
+          <Button variant="light" disabled={exporting} onClick={() => { window.location.hash = '#/edit'; }} leftSection={<Edit3 size={16} />} className="icon-button" aria-label="标签管理"><span className="icon-button-text">标签管理</span></Button>
+        </Group>
       </Group>
     </header>
     <Tabs value={activeTab} onChange={value => setActiveTab(value as typeof activeTab)} className="workspace-nav" variant="pills">
@@ -166,7 +168,6 @@ export const PrintView: React.FC = () => {
       <div className="workspace-footer-bar">
         <Text size="sm" c="dimmed" visibleFrom="md">共 {queue.length} 项 · {totalLabels} 张标签 · {pages.length} 页 A4</Text>
         <Button size="md" onClick={download} disabled={!queue.length || exporting} loading={exporting} leftSection={<Download size={18} />} className="export-button">{exporting ? progress : '下载 PDF'}</Button>
-        <div className="workspace-footer-meta"><CopyrightNotice /></div>
       </div>
       {downloadUrl && <Anchor size="xs" display="block" ta="right" mt="xs" href={downloadUrl} download={downloadName.current} target="_blank" rel="noopener noreferrer">PDF 已生成，点此下载或打开</Anchor>}
     </footer>

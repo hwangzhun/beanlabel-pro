@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, ArrowRight } from 'lucide-react';
-import { Alert, Button, Card, Center, Loader, PasswordInput, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { Lock, ArrowRight, Info } from 'lucide-react';
+import { Alert, Button, Card, Center, Group, Loader, PasswordInput, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { clearAuthToken, getAuthToken, login, setAuthToken } from '../config/auth';
 
 interface AuthGuardProps {
@@ -57,6 +57,10 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children }) => {
     window.location.hash = '#/print';
   };
 
+  const handleGoToAbout = () => {
+    window.location.hash = '#/about';
+  };
+
   if (isAuthed === null) return <Center mih="100%"><Loader aria-label="加载中" /></Center>;
   if (isAuthed) return <>{children}</>;
   return <div className="login-page">
@@ -74,7 +78,10 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ children }) => {
             <Button type="submit" fullWidth size="md" loading={isLoading} disabled={!password.trim()} rightSection={<ArrowRight size={17} />}>验证密码</Button>
           </Stack>
         </form>
-        <Button variant="subtle" onClick={handleGoToPrint} rightSection={<ArrowRight size={15} />}>返回打印工作台</Button>
+        <Group gap="xs" justify="center">
+          <Button variant="subtle" onClick={handleGoToPrint} rightSection={<ArrowRight size={15} />}>返回打印工作台</Button>
+          <Button variant="subtle" onClick={handleGoToAbout} leftSection={<Info size={15} />}>关于</Button>
+        </Group>
       </Stack>
     </Card>
   </div>;

@@ -10,6 +10,9 @@ export const PROCESS_METHODS: ProcessMethod[] = [
   { code: 'washed', name: '水洗' },
   { code: 'double_washed', name: '双重水洗' },
   { code: 'anaerobic', name: '厌氧水洗' },
+  { code: 'yeast_inoculation_washed', name: '酵母发酵水洗' },
+  { code: 'hopped_anaerobic_washed', name: '啤酒花厌氧水洗' },
+  { code: 'anaerobic_washed', name: '厌氧日晒' },
   { code: 'semi-anaerobic_natural', name: '日晒半厌氧' },
   { code: 'natural', name: '日晒' },
   { code: 'honey', name: '蜜处理' },
@@ -18,6 +21,7 @@ export const PROCESS_METHODS: ProcessMethod[] = [
   { code: 'triple_jasmine_scenting', name: '茉莉花三次窖制' },
   { code: 'aged', name: '陈年处理' },
   { code: 'wet-hulled', name: '湿刨' },
+  { code: 'MOSTO_72H', name: 'MOSTO 72H' },
 ];
 
 // 根据处理法代码获取处理法信息

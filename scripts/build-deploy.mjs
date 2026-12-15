@@ -2,7 +2,8 @@
 // 生成 Go 版独立部署包：前端构建产物 + Go 单二进制，运行时不依赖 Node。
 //   node scripts/build-deploy.mjs                        默认交叉编译 linux-amd64（生产服务器）
 //   node scripts/build-deploy.mjs --target linux-arm64   其他平台
-// 产物结构对齐服务器 /opt/beanlabel：bin/ dist/ public/ data/ logs/ docs/
+// 产物只含可交付内容：bin/ dist/ public/（+ .env.example、README.md）。
+// data/ 与 logs/ 由后端启动时自动创建，docs/ 属于源码文档，均不打包。
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -35,10 +36,17 @@ async function emptyDir(dir) {
   }
   for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
     const target = path.join(dir, entry.name);
-    if (entry.isDirectory()) await emptyDir(target);
-    else await fsp.unlink(target).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
+    if (entry.isDirectory()) {
+      await emptyDir(target);
+      // 清空后一并删除目录本身，避免旧包的 data/ logs/ docs/ 以空壳形式残留。
+      await fsp.rmdir(target).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    } else {
+      await fsp.unlink(target).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    }
   }
 }
 
@@ -62,10 +70,10 @@ const DEPLOY_README = `# BeanLabel Pro 部署包
 bin/beanlabel-server   Go 后端（同时提供 dist/ 前端与 /api）
 dist/                  前端构建产物
 public/                标签图片等静态资源
-data/                  标签数据，首次保存时生成 templates.json
-logs/                  combined.log 与 error.log（自动轮转）
-docs/                  使用与部署说明
 \`\`\`
+
+\`data/\` 与 \`logs/\` 不在包内，首次启动时由后端自动创建：
+\`data/templates.json\`（标签数据）、\`logs/combined.log\` 与 \`logs/error.log\`（自动轮转）。
 
 ## 运行
 
@@ -98,7 +106,7 @@ WantedBy=multi-user.target
 
 ## 更新
 
-覆盖 \`bin/\`、\`dist/\`、\`public/\` 即可，**不要覆盖 \`data/\`**。覆盖前先备份 \`data/templates.json\`。
+覆盖 \`bin/\`、\`dist/\`、\`public/\` 即可，**不要覆盖 \`data/\`**。升级前先备份 \`data/templates.json\`。
 
 前端如需修改 \`VITE_*\` 变量，必须回到完整源码目录重新 \`npm run build\`，构建值会内嵌进产物。
 `;
@@ -141,15 +149,10 @@ async function main() {
   const publicDir = path.join(root, 'public');
   if (fs.existsSync(publicDir)) await copyDir(publicDir, path.join(deployDir, 'public'));
 
-  // 3. 运行时目录：data 留空，避免把本机标签数据带上服务器
-  await fsp.mkdir(path.join(deployDir, 'data'), { recursive: true });
-  await fsp.mkdir(path.join(deployDir, 'logs'), { recursive: true });
-
-  // 4. 配置示例与文档
+  // 3. 配置示例
+  // 注意：data/ 与 logs/ 不预创建，后端启动时按需 MkdirAll；docs/ 属于源码文档，不打包。
   const envExample = path.join(root, '.env.example');
   if (fs.existsSync(envExample)) await fsp.copyFile(envExample, path.join(deployDir, '.env.example'));
-  const docsDir = path.join(root, 'docs');
-  if (fs.existsSync(docsDir)) await copyDir(docsDir, path.join(deployDir, 'docs'));
   await fsp.writeFile(path.join(deployDir, 'README.md'), DEPLOY_README, 'utf8');
 
   console.log('✅ 部署包构建完成：deploy/');

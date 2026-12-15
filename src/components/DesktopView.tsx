@@ -6,7 +6,7 @@ import { BeanForm } from './BeanForm';
 import { TemplateList } from './TemplateList';
 import { Label } from './Label';
 import { ResponsiveScalePreview } from './ResponsiveScalePreview';
-import { Plus, Printer, LogOut, ArrowLeft, Edit3, Eye, Maximize2, Save } from 'lucide-react';
+import { Plus, Printer, LogOut, ArrowLeft, Edit3, Eye, Maximize2, Save, Info } from 'lucide-react';
 import { templateService } from '../services/db';
 import { createId } from '../utils/id';
 import { logout } from './AuthGuard';
@@ -143,10 +143,11 @@ export const DesktopView: React.FC = () => {
         </div>
       </div>
       <Group gap="xs" className="manage-header-actions">
-        {view === 'library' ? <Button disabled={locked || loading} onClick={newBean} leftSection={<Plus size={16} />}>新建标签</Button>
+        {view === 'library' ? <Button disabled={locked || loading} onClick={newBean} leftSection={<Plus size={16} />} className="icon-button" aria-label="新建标签"><span className="icon-button-text">新建标签</span></Button>
           : <><Text size="xs" c={dirty ? 'orange.8' : 'dimmed'} className="manage-save-status" aria-live="polite">{busy ? '正在保存…' : processing ? 'AI 处理中…' : dirty ? '未保存' : bean.id === 'new' ? '待填写' : '已保存'}</Text>
-            <Button disabled={processing || loading} loading={busy} onClick={save} leftSection={<Save size={16} />}>保存标签</Button></>}
-        <Button disabled={locked} onClick={leave} variant="light" leftSection={<Printer size={16} />}>打印台</Button>
+            <Button disabled={processing || loading} loading={busy} onClick={save} leftSection={<Save size={16} />} className="icon-button" aria-label="保存标签"><span className="icon-button-text">保存标签</span></Button></>}
+        <Button disabled={locked} onClick={leave} variant="light" leftSection={<Printer size={16} />} className="icon-button" aria-label="打印台"><span className="icon-button-text">打印台</span></Button>
+        <Button disabled={locked} variant="subtle" onClick={() => { window.location.hash = '#/about'; }} leftSection={<Info size={16} />} className="icon-button" aria-label="关于"><span className="icon-button-text">关于</span></Button>
         <ActionIcon disabled={locked} variant="subtle" size="lg" onClick={signOut} aria-label="退出标签管理" title="退出标签管理"><LogOut size={18} /></ActionIcon>
       </Group>
     </header>

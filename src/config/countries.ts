@@ -30,6 +30,7 @@ export const COUNTRIES: Country[] = [
   { code: 'mexico', nameCn: '墨西哥', nameEn: 'Mexico' },
   { code: 'china', nameCn: '中国', nameEn: 'China' },
   { code: 'china_taiwan', nameCn: '中国台湾', nameEn: 'Taiwan, China' },
+  { code: 'el_salvador', nameCn: '萨尔瓦多', nameEn: 'El Salvador' },
   { code: 'imprint', nameCn: '记忆拼配', nameEn: 'Imprint' },
 ];
 
@@ -103,6 +104,7 @@ export const BIG_FLAG_CODES: ReadonlySet<string> = new Set([
   'rwanda',
   'tanzania',
   'vietnam',
+  'el_salvador'
 ]);
 
 export const hasCountryBigFlag = (code: string): boolean => BIG_FLAG_CODES.has(code);

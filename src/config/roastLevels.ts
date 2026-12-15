@@ -7,8 +7,9 @@ export interface RoastLevel {
 }
 
 export const ROAST_LEVELS: RoastLevel[] = [
-  { code: 'light', name: '极浅烘' },
-  { code: 'medium_light', name: '浅烘' },
+  { code: 'very_light', name: '极浅烘' },
+  { code: 'light', name: '浅烘' },
+  { code: 'medium_light', name: '中浅烘' },
   { code: 'medium', name: '中烘' },
   { code: 'medium_dark', name: '中深烘' },
   { code: 'dark', name: '深烘' },

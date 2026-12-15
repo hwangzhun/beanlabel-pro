@@ -3,10 +3,11 @@ import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { DesktopView } from './components/DesktopView';
 import { PrintView } from './components/PrintView';
+import { AboutView } from './components/AboutView';
 import { AuthGuard } from './components/AuthGuard';
-import { GlobalFooter } from './components/GlobalFooter';
 import { canNavigate } from './utils/navigationGuard';
 import { libraryTheme, printTheme } from './theme';
+import { syncSemanticVars } from './theme/semanticVars';
 
 function App() {
   const [route, setRoute] = useState(window.location.hash || window.location.pathname);
@@ -29,11 +30,17 @@ function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [route]);
 
-  // 路由只有两类：标签管理（含登录页）与打印台；'/' 与未知 hash 都回退打印台。
-  // 标签库/编辑模式用苔绿主题，打印台保持暖棕主题，两个模式一眼可分。
-  const routeKind: 'print' | 'library' = route.startsWith('#/edit') || route === '/edit' ? 'library' : 'print';
+  // 路由分三类：关于页、标签管理（含登录页）、打印台；'/' 与未知 hash 都回退打印台。
+  // 标签库/编辑模式用苔绿主题，打印台保持暖棕主题，关于页复用苔绿主题。
+  const routeKind: 'print' | 'library' | 'about' =
+    route.startsWith('#/about') || route === '/about' ? 'about'
+    : route.startsWith('#/edit') || route === '/edit' ? 'library'
+    : 'print';
 
   const renderRoute = () => {
+    if (routeKind === 'about') {
+        return <AboutView />;
+    }
     if (routeKind === 'library') {
         // 设计页面需要密码保护
         return (
@@ -45,13 +52,19 @@ function App() {
     return <PrintView />;
   };
 
+  const theme = routeKind === 'library' || routeKind === 'about' ? libraryTheme : printTheme;
+  const themeKey = routeKind === 'library' || routeKind === 'about' ? 'library' : 'print';
+
+  // 随路由同步语义化 CSS 变量（--bl-page / --bl-surface ...），供 app.css 引用
+  useEffect(() => {
+    syncSemanticVars(themeKey);
+  }, [themeKey]);
+
   return (
-    <MantineProvider theme={routeKind === 'library' ? libraryTheme : printTheme} forceColorScheme="light">
+    <MantineProvider theme={theme} forceColorScheme="light">
       <Notifications position="bottom-right" limit={3} />
       <div className="app-shell" data-route={routeKind}>
         <div className="app-body">{renderRoute()}</div>
-        {/* 打印台的版权已在底部操作栏内，只有标签管理/登录页需要独立版权条 */}
-        {routeKind === 'library' && <GlobalFooter />}
       </div>
     </MantineProvider>
   );

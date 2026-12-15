@@ -28,13 +28,11 @@ export const LABEL_CONFIG_STORE_B: LabelConfig = {
     // 8. 酸苦度
     slider: { x: 695, y: 780 },
     // 9. 冲煮建议图
-    method: { x: 689, y: 550
-
-     },
+    method: { x: 689, y: 550},
     // 10. 最佳赏味期限
-    bestBefore: { x: 35, y: 830 },
+    bestBefore: { x: 35, y: 815 },
     // 11. 烘焙日期
-    roastDate: { x: 35, y: 800 },
+    roastDate: { x: 35, y: 785 },
     // 12. 净含量
     weight: { x: 527, y: 487 },
   },

@@ -5,7 +5,7 @@
 //   node scripts/build-backend.mjs --out <path>        指定产物路径（部署打包使用）
 //   node scripts/build-backend.mjs --run               构建后立即从项目根目录启动
 import { spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +74,32 @@ const build = spawnSync(
 if (build.status !== 0) process.exit(build.status ?? 1);
 console.log('构建完成');
 
+// 开发期后端默认端口，与 vite.config.ts 的 DEFAULT_BACKEND_PORT 保持一致。
+// Windows 上 2000/2001 常被 Hyper-V / WSL2 / Docker 成段预留，bind 直接报 10013（EACCES），
+// 所以开发默认改用 18081。生产二进制不经过本脚本，端口仍由 PORT 或 config.go 的 2001 决定。
+const DEFAULT_DEV_PORT = '18081';
+
+// 读取 .env / .env.local 里的 PORT。后端 config.go 的优先级是
+// 系统环境变量 > .env 文件 > 默认值，这里保持一致，避免脚本覆盖用户在 .env 中写的端口。
+function dotEnvPort() {
+  for (const name of ['.env', '.env.local']) {
+    const file = path.join(root, name);
+    if (!existsSync(file)) continue;
+    const line = readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .find((item) => /^\s*PORT\s*=/.test(item));
+    if (line) return line.slice(line.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
+  }
+  return '';
+}
+
 if (args.includes('--run')) {
-  const run = spawnSync(output, ['-root', root], { cwd: root, stdio: 'inherit', env: process.env });
+  const port = process.env.PORT || dotEnvPort() || DEFAULT_DEV_PORT;
+  console.log(`启动后端 PORT=${port}`);
+  const run = spawnSync(output, ['-root', root], {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, PORT: port },
+  });
   process.exit(run.status ?? 0);
 }

@@ -1,29 +1,68 @@
-import { createTheme, Button, TextInput, Select, NumberInput, PasswordInput, Textarea, Modal } from '@mantine/core';
+import {
+  Button,
+  TextInput,
+  Select,
+  NumberInput,
+  PasswordInput,
+  Textarea,
+  Modal,
+  Card,
+  Badge,
+  ActionIcon,
+  createTheme,
+} from '@mantine/core';
 import type { MantineThemeOverride } from '@mantine/core';
+import {
+  coffee,
+  leaf,
+  fontFamily,
+  spacing,
+  radius,
+  shadows,
+} from './theme/tokens';
 
-const fontFamily = "'MiSans VF', system-ui, sans-serif";
+/**
+ * 主题系统（Theme System）
+ *
+ * 设计原则：
+ *   - 双主题共享字体、间距、圆角、阴影、组件默认值；只在「品牌主色」上分叉。
+ *   - 所有基础令牌来自 `./theme/tokens`，业务代码禁止在此处之外硬编码色值。
+ *   - 间距/圆角/阴影用 Mantine 内置 scale 统一驱动，组件用 `p="md"`/`radius="lg"` 等
+ *     语义化 prop，避免手写 px。
+ */
 
-// 打印台：烘焙后的暖棕，配奶油纸感底色。
-const coffee = ['#fcf9f4', '#f6f1e6', '#ebe0cd', '#dcc6a8', '#c8a47e', '#b4865b', '#966a46', '#78523a', '#624433', '#50392f'] as const;
-
-// 标签库：生豆与庄园的苔绿，明暗节奏与 coffee 对齐（shade 7 为主色）。
-const leaf = ['#f6faf5', '#ecf3ea', '#d9e6d7', '#bcd2b8', '#99b795', '#7a9a76', '#5c7d59', '#476a46', '#3a5639', '#2f4630'] as const;
-
-// 两套主题共享字体、圆角与组件默认值，只在主色上分叉。
+// 两套主题共享字体、圆角、间距、阴影与组件默认值，只在主色上分叉。
 const shared: MantineThemeOverride = {
   colors: { coffee, leaf },
+
   fontFamily,
-  headings: { fontFamily, fontWeight: '700' },
+  headings: { fontFamily, fontWeight: '700', sizes: { h2: { lineHeight: '1.2' }, h3: { lineHeight: '1.2' }, h5: { lineHeight: '1.25' } } },
+
+  /** 统一圆角 scale（来自 tokens.radius） */
+  radius,
+  /** 统一间距 scale（来自 tokens.spacing，4px 基准） */
+  spacing,
+  /** 统一阴影 scale（来自 tokens.shadows） */
+  shadows,
+
   defaultRadius: 'md',
   focusRing: 'auto',
+
   components: {
+    // —— 按钮：全局默认 size=sm，保持紧凑 ——
     Button: Button.extend({ defaultProps: { size: 'sm' } }),
+    // —— 表单控件：统一 size=md ——
     TextInput: TextInput.extend({ defaultProps: { size: 'md' } }),
     Select: Select.extend({ defaultProps: { size: 'md', nothingFoundMessage: '没有匹配的选项' } }),
     NumberInput: NumberInput.extend({ defaultProps: { size: 'md' } }),
     PasswordInput: PasswordInput.extend({ defaultProps: { size: 'md' } }),
     Textarea: Textarea.extend({ defaultProps: { size: 'md' } }),
+    // —— 浮层 ——
     Modal: Modal.extend({ defaultProps: { centered: true, overlayProps: { backgroundOpacity: 0.4, blur: 3 }, radius: 'lg' } }),
+    // —— 数据展示 ——
+    Card: Card.extend({ defaultProps: { withBorder: true, radius: 'lg', padding: 'md' } }),
+    Badge: Badge.extend({ defaultProps: { variant: 'light' } }),
+    ActionIcon: ActionIcon.extend({ defaultProps: { variant: 'subtle' } }),
   },
 };
 
@@ -32,3 +71,6 @@ export const printTheme = createTheme({ ...shared, primaryColor: 'coffee', prima
 
 /** 标签库与编辑模式（#/edit，含登录页）：苔绿主色，便于与打印台一眼区分。 */
 export const libraryTheme = createTheme({ ...shared, primaryColor: 'leaf', primaryShade: 7 });
+
+/** 路由 → 主题 key 的映射（与 colors.semanticColors 的 key 对齐） */
+export type RouteThemeKey = 'print' | 'library';

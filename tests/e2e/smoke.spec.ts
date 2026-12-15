@@ -23,48 +23,37 @@ test.describe('打印台核心链路', () => {
   });
 });
 
-test.describe('全站版权条', () => {
-  test('各入口均可见且只有一条 contentinfo', async ({ page }) => {
+test.describe('版权已迁移到关于页', () => {
+  test('关于页展示版权与版本', async ({ page }) => {
+    await page.goto('/#/about');
+    await expect(page.getByRole('heading', { name: '关于' })).toBeVisible();
+    await expect(page.getByText('记忆点咖啡')).toBeVisible();
+    await expect(page.getByText('All rights reserved')).toBeVisible();
+    await expect(page.getByText('Hwangzhun')).toBeVisible();
+    await expect(page.getByText(/版本 v\d/)).toBeVisible();
+  });
+
+  test('各入口均可达关于页', async ({ page }) => {
     for (const path of ['/#/print', '/#/edit']) {
       await page.goto(path);
-      const footer = page.getByRole('contentinfo');
-      await expect(footer).toHaveCount(1);
-      await expect(footer).toContainText('记忆点咖啡');
-      await expect(footer).toContainText('All rights reserved');
-      await expect(footer).toContainText('Hwangzhun');
+      await page.getByRole('button', { name: '关于' }).click();
+      await expect(page.getByRole('heading', { name: '关于' })).toBeVisible();
     }
   });
 
-  test('版权条不撑出页面外层滚动', async ({ page }) => {
+  test('页脚不再展示版权', async ({ page }) => {
     await page.goto('/#/print');
-    const overflow = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-    expect(overflow).toBeLessThanOrEqual(1);
-  });
-
-  test('打印台版权并入底部操作栏，不再有独立细条', async ({ page }) => {
-    await page.goto('/#/print');
-    const footer = page.getByRole('contentinfo');
-    await expect(footer).toHaveCount(1);
-    await expect(footer).toHaveClass(/workspace-footer/);
-    await expect(footer).toContainText('记忆点咖啡');
-    await expect(footer).toContainText('Hwangzhun');
+    await expect(page.locator('.workspace-footer-meta')).toHaveCount(0);
+    await expect(page.locator('.workspace-footer')).not.toContainText('记忆点咖啡');
     await expect(page.locator('footer.global-footer')).toHaveCount(0);
   });
 
-  test('底部操作栏不横向溢出，桌面与 iPad 保持单行', async ({ page }) => {
+  test('底部操作栏不横向溢出', async ({ page }) => {
     await page.goto('/#/print');
     for (const width of [1280, 1100, 992, 768, 744, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
       const clipped = await page.locator('.workspace-footer').evaluate(el => (el as HTMLElement).scrollWidth - (el as HTMLElement).clientWidth);
       expect(clipped, `width=${width}`).toBeLessThanOrEqual(1);
-      if (width >= 744) {
-        const sameLine = await page.evaluate(() => {
-          const legal = document.querySelector('.workspace-footer .copyright-legal')!.getBoundingClientRect();
-          const credit = document.querySelector('.workspace-footer .copyright-credit')!.getBoundingClientRect();
-          return Math.abs(legal.top - credit.top) < 2;
-        });
-        expect(sameLine, `width=${width}`).toBe(true);
-      }
     }
   });
 });
